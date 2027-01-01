@@ -193,4 +193,29 @@ public partial class InventoryTests
         await svc.CancelAsync(x.H.Preparer, c.Id, c.RowVersion, "Đếm lại");
         Assert.Equal(InventoryCountStatus.Cancelled, Assert.Single(await svc.ListAsync(x.H.Auditor)).Status);
     }
+
+    /// <summary>R14: số đếm 12 → 14 → 10 trên tồn 10. Giá trị thừa gửi kèm dòng khớp sổ (màn cũ) không hiện, không in, không lập phiếu; dòng thừa thật lập phiếu nhập đúng giá trị đã nhập.</summary>
+    [Fact]
+    public async Task InventoryCount_SurplusValueOnALineThatIsNotOver_IsIgnored_AndARealSurplusUsesTheTypedValue()
+    {
+        using var x = await SetupAsync(); var svc = Counts(x);
+        await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
+        var c = await svc.CreateAsync(x.H.Preparer, new(x.Avg, D(3, 31), [new(x.Dam, 10, SurplusValue: 200_000)], Committee));
+        Assert.Null(Assert.Single((await svc.GetAsync(x.H.Auditor, c.Id)).Lines).SurplusValue);
+        c = await svc.ConfirmAsync(x.H.Approver, c.Id, c.RowVersion);
+        var line = Assert.Single((await svc.GetAsync(x.H.Auditor, c.Id)).Lines);
+        Assert.Equal((0m, (decimal?)0m, (decimal?)null), (line.Difference, line.DifferenceValue, line.SurplusValue));
+        Assert.Equal(ErrorCodes.VoucherNoLines, await CodeOf(() => svc.AdjustAsync(x.H.Preparer, c.Id, c.RowVersion, new())));
+        await svc.CancelAsync(x.H.Preparer, c.Id, c.RowVersion, "Đếm lại");
+
+        await x.S.Rules.SetRoleMappingAsync(x.H.Admin, InventoryCountService.SurplusRole, "REV");
+        var over = await svc.CreateAsync(x.H.Preparer, new(x.Avg, D(3, 31), [new(x.Dam, 14, SurplusValue: 400_000)], Committee));
+        over = await svc.ConfirmAsync(x.H.Approver, over.Id, over.RowVersion);
+        Assert.Equal((4m, (decimal?)400_000m), (Assert.Single((await svc.GetAsync(x.H.Auditor, over.Id)).Lines).Difference, Assert.Single((await svc.GetAsync(x.H.Auditor, over.Id)).Lines).SurplusValue));
+        var doc = Assert.Single(await svc.AdjustAsync(x.H.Preparer, over.Id, over.RowVersion, new()));
+        await x.S.Stock.PostDocumentAsync(x.H.Approver, doc.Id);
+        var stock = (await x.S.Stock.SummaryAsync(x.H.Auditor, D(3, 31), D(3, 31))).Single(s => s.ItemCode == "DAM");
+        Assert.Equal((14m, 1_400_000m), (stock.ClosingQty, stock.ClosingValue));
+        Assert.Equal(-400_000m, await Balance(x, "REV", D(3, 31)));
+    }
 }

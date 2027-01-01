@@ -12,6 +12,7 @@ import type { Info } from './done'
 import { useAction } from './hooks'
 import { ItemSelect } from './ItemSelect'
 import { formatDate, formatMoney, optionalRate, parseMoney, today } from './money'
+import { isBlankLine, requestLines, type RequestField } from './purchaserequestlines'
 import { MoneyInput } from './MoneyInput'
 import { navStore } from './nav'
 import { focusRowProps, useOpenTarget } from './opentarget'
@@ -55,13 +56,15 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
   const [list, setList] = useState<PurchaseRequest[]>([])
   const [items, setItems] = useState<ItemRef[]>([])
   const [form, setForm] = useState<Form | null>(null)
+  // Ô cần sửa của lần lưu vừa bị chặn: "dòng:ô". Sửa đúng dòng đó thì bỏ đánh dấu của dòng.
+  const [badCells, setBadCells] = useState<Set<string>>(new Set())
   const [open, setOpen] = useState<string | null>(openId ?? null)
   const [order, setOrder] = useState<{ partnerId: string; lines: Record<number, { qty: string; price: string; vat: string }> } | null>(null)
   // Biểu mẫu đang gõ dở thì hỏi trước khi đóng, mở bản khác hay nhận dòng lập sẵn; `formSeq` đổi mỗi lần mở để bản mới là mốc so sánh mới.
   const [formSeq, setFormSeq] = useState(0)
   const formDirty = useOpenGuard(form, form ? `${form.id ?? 'new'}:${formSeq}` : null)
   const orderDirty = useOpenGuard(order, order ? open : null)
-  const openForm = async (next: Form | null) => { if (!await confirmDiscard(formDirty)) return; setFormSeq(n => n + 1); setForm(next) }
+  const openForm = async (next: Form | null) => { if (!await confirmDiscard(formDirty)) return; setFormSeq(n => n + 1); setForm(next); setBadCells(new Set()) }
   const leaveOrder = async () => confirmDiscard(orderDirty)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
@@ -95,14 +98,15 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
     if (reason) done(text, () => post(`/cycles/procurement/requests/${r.id}/${path}${rv(r)}`, { reason }))
   }
 
+  const bad = (row: number, field: RequestField) => badCells.has(`${row}:${field}`)
   const save = () => {
     if (!form) return
-    const lines = form.lines.filter(l => l.itemId)
+    const { lines, problems } = requestLines(form.lines)
+    setBadCells(new Set(problems.map(p => `${p.row}:${p.field}`)))
+    if (problems.length) { setError(new Error(problems.map(p => p.message).join(' '))); return }
     const body = {
-      requestDate: form.requestDate, neededDate: form.neededDate, reason: form.reason, department: form.department || null, costCenterId: form.costCenterId || null,
-      lines: lines.map(l => ({ itemId: l.itemId, quantity: parseMoney(l.qty), estimatedPrice: l.price.trim() ? parseMoney(l.price) : null, suggestedPartnerId: l.partnerId || null, note: l.note || null })),
+      requestDate: form.requestDate, neededDate: form.neededDate, reason: form.reason, department: form.department || null, costCenterId: form.costCenterId || null, lines,
     }
-    if (body.lines.some(l => l.quantity == null) || lines.some(l => l.price.trim() && parseMoney(l.price) == null)) { setError(new Error('Số lượng hoặc đơn giá dự kiến không hợp lệ.')); return }
     run(async () => {
       const r = form.id ? await put<PurchaseRequest>(`/cycles/procurement/requests/${form.id}?rowVersion=${form.rowVersion}`, body) : await post<PurchaseRequest>('/cycles/procurement/requests', body)
       setForm(null); setOpen(r.id); setInfo(`Đã lưu đề nghị ${r.number} (nháp). Bấm "Gửi duyệt" khi đã đủ.`); await load(); onChanged()
@@ -135,7 +139,12 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
     })
   }
 
-  const setLine = (i: number, patch: Partial<FormLine>) => form && setForm({ ...form, lines: form.lines.map((l, j) => j === i ? { ...l, ...patch } : l) })
+  const setLine = (i: number, patch: Partial<FormLine>) => {
+    if (!form) return
+    setForm({ ...form, lines: form.lines.map((l, j) => j === i ? { ...l, ...patch } : l) })
+    if ([...badCells].some(k => k.startsWith(`${i + 1}:`))) setBadCells(new Set([...badCells].filter(k => !k.startsWith(`${i + 1}:`))))
+  }
+  const mark = (row: number, field: RequestField) => bad(row, field) ? { outline: '2px solid var(--danger)', outlineOffset: -2 } : undefined
   const approved = suppliers.filter(p => p.supplierStatus === 'Approved')
 
   return (
@@ -159,18 +168,18 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
         <div className="scroll"><table className="grid">
           <thead><tr><th>Vật tư, hàng hóa</th><th>ĐVT</th><th className="num">Số lượng</th><th className="num">Đơn giá dự kiến</th><th>Nhà cung cấp gợi ý</th><th>Ghi chú</th><th /></tr></thead>
           <tbody>{form.lines.map((l, i) => <tr key={i}>
-            <td><ItemSelect items={items} value={l.itemId} onChange={id => setLine(i, { itemId: id })} ariaLabel={`Vật tư dòng ${i + 1}`} width={260} /></td>
+            <td style={mark(i + 1, 'item')} data-invalid={bad(i + 1, 'item') || undefined}><ItemSelect items={items} value={l.itemId} onChange={id => setLine(i, { itemId: id })} ariaLabel={`Vật tư dòng ${i + 1}`} width={260} /></td>
             <td>{items.find(x => x.id === l.itemId)?.unit ?? ''}</td>
-            <td className="num"><QtyInput aria-label={`Số lượng dòng ${i + 1}`} style={{ width: 90, textAlign: 'right' }} value={l.qty} onChange={e => setLine(i, { qty: e.target.value })} /></td>
-            <td className="num"><MoneyInput aria-label={`Đơn giá dự kiến dòng ${i + 1}`} style={{ width: 110, textAlign: 'right' }} value={l.price} onChange={e => setLine(i, { price: e.target.value })} /></td>
+            <td className="num" style={mark(i + 1, 'qty')} data-invalid={bad(i + 1, 'qty') || undefined}><QtyInput aria-invalid={bad(i + 1, 'qty') || undefined} aria-label={`Số lượng dòng ${i + 1}`} style={{ width: 90, textAlign: 'right' }} value={l.qty} onChange={e => setLine(i, { qty: e.target.value })} /></td>
+            <td className="num" style={mark(i + 1, 'price')} data-invalid={bad(i + 1, 'price') || undefined}><MoneyInput aria-invalid={bad(i + 1, 'price') || undefined} aria-label={`Đơn giá dự kiến dòng ${i + 1}`} style={{ width: 110, textAlign: 'right' }} value={l.price} onChange={e => setLine(i, { price: e.target.value })} /></td>
             <td><PartnerSelect partners={suppliers} value={l.partnerId} onChange={id => setLine(i, { partnerId: id })} ariaLabel={`Nhà cung cấp gợi ý dòng ${i + 1}`} /></td>
             <td><input aria-label={`Ghi chú dòng ${i + 1}`} value={l.note} onChange={e => setLine(i, { note: e.target.value })} /></td>
-            <td><button className="link" disabled={form.lines.length === 1} onClick={() => setForm({ ...form, lines: form.lines.filter((_, j) => j !== i) })}>Bỏ dòng</button></td>
+            <td><button className="link" disabled={form.lines.length === 1} onClick={() => { setForm({ ...form, lines: form.lines.filter((_, j) => j !== i) }); setBadCells(new Set()) }}>Bỏ dòng</button></td>
           </tr>)}</tbody>
         </table></div>
         <div className="toolbar">
           <button onClick={() => setForm({ ...form, lines: [...form.lines, emptyLine()] })}>Thêm dòng</button>
-          <button className="primary" disabled={busy || !form.reason.trim() || !form.lines.some(l => l.itemId)} onClick={save}>Lưu nháp</button>
+          <button className="primary" disabled={busy || !form.reason.trim() || form.lines.every(isBlankLine)} onClick={save}>Lưu nháp</button>
           <button onClick={() => openForm(null)}>Đóng</button>
         </div>
       </div>}
