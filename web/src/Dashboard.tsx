@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, type Period } from './api'
 import { ErrorBox, ExportButton } from './common'
 import { navStore } from './nav'
@@ -8,7 +8,7 @@ import { QtyInput } from './QtyInput'
 import { OverviewCards } from './Overview'
 import type { Basis, OverviewData } from './overviewdata'
 import { useFresh, useResetOnChange } from './fresh'
-import { balanceOf, part, partNote, valueOf, type Part } from './dashboardparts'
+import { balanceOf, part, partNote, periodSummary, valueOf, type Part } from './dashboardparts'
 import { useRemembered } from './remember'
 import { countStockDocs } from './stockdocs'
 import { maxAbs, pct } from './dashboardmath'
@@ -34,8 +34,9 @@ const foreignPart = (b: PlanBucket, side: 'inflow' | 'outflow') => b.foreign.fil
 /** Tổng quan: số dư tiền, công nợ, tuổi nợ, việc đang chờ, tình trạng kiểm soát. Chỉ đọc; mục nào người dùng không đủ quyền xem thì hiện "—". */
 export function DashboardView() {
   const { accounts } = useCatalog()
-  const [loadedPeriods, setPeriods] = useState<Period[] | null>(null)   // null: chưa tải xong
-  const periods = loadedPeriods ?? []
+  // ERP 22: kỳ kế toán có trạng thái riêng (đang tải, lỗi, thiếu quyền, có số); lỗi /periods không thành danh sách rỗng.
+  const [periodsPart, setPeriodsPart] = useState<Part<Period[]> | null>(null)   // null: chưa tải xong
+  const loadedPeriods = valueOf(periodsPart)
   // Tỷ giá người xem thử: chỉ dùng cho bản dự báo đang mở, không lưu. `applied` là tỷ giá của số đang hiện; ô nhập giữ nguyên khi tải lại.
   const [rates, setRates] = useState<Record<string, string>>({})
   const [applied, setApplied] = useState<Record<string, string>>({})
@@ -75,7 +76,11 @@ export function DashboardView() {
   useEffect(() => { loadPlan() }, [loadPlan])
 
   // Tải riêng, không chờ các số liệu nặng: nút Đối chiếu dữ liệu cần biết kỳ đang xem để mở đúng kỳ và tự chạy.
-  const loadPeriods = useCallback(() => { get<Period[]>('/periods').then(setPeriods, () => setPeriods([])) }, [])
+  const periodsSeq = useRef(0)
+  const loadPeriods = useCallback(() => {
+    const mine = ++periodsSeq.current
+    Promise.allSettled([get<Period[]>('/periods')]).then(([r]) => { if (mine !== periodsSeq.current) return; try { setPeriodsPart(part(r)) } catch { /* ngữ cảnh cũ: bỏ */ } })
+  }, [])
   useEffect(() => { loadPeriods() }, [loadPeriods])
   const badRate = Object.values(rates).some(r => r.trim() !== '' && !(Number(parseRate(r)) > 0))
   const [overviewError, setOverviewError] = useState<unknown>(null)
@@ -92,8 +97,8 @@ export function DashboardView() {
   const cashNote = partNote(tb, 'số dư tiền')
   const cash = accounts.filter(a => a.cashKind !== 'None' && a.isPostable).map(a => ({ a, v: balanceOf(tb, a.id) })).filter(x => x.v == null ? x.a.isActive : x.v !== '0' || x.a.isActive)
   const maxCash = maxAbs(cash.flatMap(x => x.v == null ? [] : [x.v]))
-  const open = periods.filter(p => p.status === 'Open')
-  const current = periods.find(p => p.startDate <= asOf && asOf <= p.endDate)
+  const periodInfo = periodSummary(periodsPart, asOf)
+  const current = periodInfo.ready ? periodInfo.current : undefined
   const todo = counts && Object.values(counts).every(n => n != null) ? (counts.draft ?? 0) + (counts.submitted ?? 0) + (counts.approved ?? 0) + (counts.stockDrafts ?? 0) : null
   const reloading = (core.value != null && !core.ready) || (plan.value != null && !plan.ready)
   const planPending = Object.keys(rates).some(k => (rates[k] ?? '').trim() !== (applied[k] ?? '').trim())
@@ -109,7 +114,7 @@ export function DashboardView() {
         {overview && <span className="muted">{formatDate(overview.from)} – {formatDate(overview.asOf)}{basis === 'Fiscal' && !overview.fiscalStart ? ' (chưa mở niên độ chứa ngày này nên tính từ 01/01)' : ''}</span>}
         <button onClick={reload}>Tải lại</button>
         {reloading && <span className="muted" role="status">Đang tải lại…</span>}
-        {hasPermission('report.view') && <button disabled={!loadedPeriods} onClick={() => navStore.go?.('reconciliation', undefined, current && { periodId: current.id })}>Đối chiếu dữ liệu</button>}</div>
+        {hasPermission('report.view') && <button disabled={!loadedPeriods} title={periodInfo.ready ? undefined : periodInfo.note} onClick={() => navStore.go?.('reconciliation', undefined, current && { periodId: current.id })}>Đối chiếu dữ liệu</button>}</div>
       <ErrorBox error={overviewError} />
       <OverviewCards data={overview} aging={aging} agingNote={agingNote} vat={vat?.netPayable ?? null} vatNote={partNote(c?.vat, 'thuế GTGT tháng này')} />
 
@@ -184,8 +189,11 @@ export function DashboardView() {
         <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
           <li style={{ color: tbData == null ? undefined : tbData.isBalanced ? 'var(--ok)' : 'var(--danger)' }}>{tbData == null ? `Bảng cân đối số phát sinh: ${partNote(tb, 'bảng cân đối') ?? ''}` : tbData.isBalanced ? '✓ Bảng cân đối số phát sinh cân (tổng Nợ = tổng Có)' : '✗ Bảng cân đối số phát sinh KHÔNG cân — kiểm tra ngay'}</li>
           <li style={{ color: recon == null ? undefined : recon.isReconciled ? 'var(--ok)' : 'var(--danger)' }}>{recon == null ? `Đối chiếu công nợ: ${partNote(c?.recon, 'đối chiếu công nợ') ?? ''}` : recon.isReconciled ? '✓ Sổ chi tiết công nợ khớp sổ cái' : '✗ Sổ chi tiết công nợ lệch sổ cái — xem màn Công nợ'}</li>
-          <li>{current ? `Kỳ chứa ngày ${formatDate(asOf)}: kỳ ${current.periodNo} (${formatDate(current.startDate)} → ${formatDate(current.endDate)}) — ${current.status === 'Open' ? 'đang mở' : 'ĐÃ KHÓA, không ghi sổ được'}` : `Chưa có kỳ kế toán chứa ngày ${formatDate(asOf)} (mở năm tài chính ở Thiết lập)`}</li>
-          <li>{open.length} kỳ đang mở / {periods.length} kỳ trong năm tài chính{open.length > 1 ? ` — kỳ mở cũ nhất: ${open[0].periodNo}` : ''}</li>
+          {!periodInfo.ready && <li data-kind="periods" className={periodInfo.retry ? 'msg error' : 'muted'} role="status">{periodInfo.note}{periodInfo.retry && <> <button type="button" onClick={loadPeriods}>Tải lại kỳ</button></>}</li>}
+          {periodInfo.ready && <>
+            <li>{current ? `Kỳ chứa ngày ${formatDate(asOf)}: kỳ ${current.periodNo} (${formatDate(current.startDate)} → ${formatDate(current.endDate)}) — ${current.status === 'Open' ? 'đang mở' : 'ĐÃ KHÓA, không ghi sổ được'}` : `Chưa có kỳ kế toán chứa ngày ${formatDate(asOf)} (mở năm tài chính ở Thiết lập)`}</li>
+            <li>{periodInfo.open.length} kỳ đang mở / {periodInfo.total} kỳ trong năm tài chính{periodInfo.open.length > 1 ? ` — kỳ mở cũ nhất: ${periodInfo.open[0].periodNo}` : ''}</li>
+          </>}
         </ul>
       </div>
     </>
