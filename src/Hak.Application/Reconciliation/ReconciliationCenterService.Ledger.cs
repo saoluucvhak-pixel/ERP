@@ -317,14 +317,14 @@ public sealed partial class ReconciliationCenterService
         var rows = await loans.ReconcileAsync(s.Ctx, s.To);
         var wrong = rows.Where(r => r.Difference != 0).ToList();
         foreach (var r in wrong)
-            sheet.Add(ReconcileStatus.Difference, "Khế ước vay và sổ cái", $"TK {r.AccountCode}, {r.LenderCode}", s.To, r.RegisterBalance + r.RevaluationAdjustments, r.LedgerBalance,
-                r.RevaluationAdjustments == 0 ? "Dư nợ gốc trên khế ước khác số dư tài khoản." : $"Dư nợ gốc trên khế ước {r.RegisterBalance.Vn()} cộng đánh giá lại tỷ giá {r.RevaluationAdjustments.Vn()} khác số dư tài khoản.", ReconcileTarget.Ledger(r.AccountId));
+            sheet.Add(ReconcileStatus.Difference, "Khế ước vay và sổ cái", $"TK {r.AccountCode}, {r.LenderCode}", s.To, r.AdjustedRegister, r.LedgerBalance,
+                $"{r.Describe()}. Dư nợ trên khế ước (sau điều chỉnh tỷ giá) khác số dư tài khoản.", ReconcileTarget.Ledger(r.AccountId));
         await SuspectsAsync(s, sheet, wrong.Select(r => r.AccountId).Distinct().ToList(), db.LoanLinks.Where(l => l.CompanyId == s.Company).Select(l => l.JournalLineId), "khế ước vay");
         foreach (var o in await loans.OutsideContractsAsync(s.Ctx, s.To))
             sheet.Add(ReconcileStatus.Warning, "Tài khoản vay chưa gắn khế ước", o.PartnerCode is null ? $"TK {o.AccountCode}, không có đối tượng" : $"TK {o.AccountCode}, {o.PartnerCode}", s.To, 0, o.Balance,
                 o.PartnerCode is null ? $"{o.Lines} dòng trên TK vay không ghi đối tượng: chưa phân loại vào khế ước nào. Sửa đối tượng (đảo và lập lại) hoặc lập khế ước."
                                       : $"Đối tượng {o.PartnerCode} có số dư trên TK vay nhưng chưa có khế ước trên tài khoản này: lập khế ước, hoặc đảo bút toán nếu ghi nhầm.", ReconcileTarget.Ledger(o.AccountId));
-        sheet.Notes.Add(rows.Count == 0 ? "Chưa có khế ước vay nào đến ngày này." : $"Dư nợ gốc: khế ước {rows.Sum(r => r.RegisterBalance + r.RevaluationAdjustments).Vn()}, sổ cái {rows.Sum(r => r.LedgerBalance).Vn()}.");
+        sheet.Notes.Add(rows.Count == 0 ? "Chưa có khế ước vay nào đến ngày này." : $"Dư nợ: gốc trên khế ước {rows.Sum(r => r.RegisterBalance).Vn()}, điều chỉnh tỷ giá {rows.Sum(r => r.RevaluationAdjustments).Vn()}, sau điều chỉnh {rows.Sum(r => r.AdjustedRegister).Vn()}, sổ cái {rows.Sum(r => r.LedgerBalance).Vn()}.");
     }
 
     private async Task CashAsync(Scope s, Sheet sheet)
