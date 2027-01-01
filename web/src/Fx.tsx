@@ -83,7 +83,7 @@ export function FxView() {
   // Loại tiền mà mọi số dư đều đã có tỷ giá riêng thì không cần tỷ giá chung.
   const currencies = (scope?.neededRates ?? []).filter(c => (scope?.rows ?? []).some(r => r.currency === c && r.foreignBalance !== '0' && !hasOwn(r)))
   const provisions = (scope?.rows ?? []).filter(r => r.provisionAllowed && r.journalLineId && r.foreignBalance !== '0')
-  const held = provisions.filter(r => r.excludedForeign !== '0' || r.keptIssue !== 'None')   // phần giữ nguyên từ lần chạy trước, tự mang sang
+  const held = provisions.filter(r => r.excludedForeign !== '0' || r.keptIssue !== 'None' || r.keptOptions)   // phần giữ nguyên từ lần chạy trước, tự mang sang
   const fresh = provisions.filter(r => !held.includes(r))
   const advances = (scope?.rows ?? []).filter(r => r.isAdvance && r.journalLineId)
   const lastActive = runs.find(r => r.status === 'Active')
@@ -180,10 +180,10 @@ export function FxView() {
           <p className="muted">Thông tư 99 (tài khoản 413, mục 1.5.1): phần nợ phải thu đã trích lập dự phòng thì không đánh giá lại. Chọn khoản nợ, ghi số nguyên tệ của phần đó và căn cứ trích lập. Phần đã chọn giữ đúng giá trị ghi sổ lúc đó ở mọi lần đánh giá sau, đến khi có quyết định đổi.</p>
           {held.map(r => { const id = r.journalLineId!, x = excluded[id], name = r.originVoucherNumber ?? r.voucherNumber; return <div key={id}>
             {r.keptIssue === 'None'
-              ? <p>{r.partnerCode} · {name}: đang giữ nguyên {formatMoney(r.excludedForeign)} {r.currency} = {formatMoney(r.keptBook)} từ ngày {formatDate(r.keptSince ?? '')}. Căn cứ: {r.keptReason}. {!x && <button onClick={() => setKept(id, { change: true, amount: '' })}>Đổi phần giữ nguyên</button>}</p>
+              ? <p>{r.partnerCode} · {name}: đang giữ nguyên {formatMoney(r.excludedForeign)} {r.currency} = {formatMoney(r.keptBook)} từ ngày {formatDate(r.keptSince ?? '')}. Căn cứ: {r.keptReason}. {r.keptOptions && 'Khoản nợ đã thu một phần, mặc định trừ theo tỷ lệ.'} {!x && <button onClick={() => setKept(id, { change: true, amount: '' })}>Đổi phần giữ nguyên</button>}</p>
               : <p className="msg error">{r.partnerCode} · {name}: {r.note}. {r.keptIssue === 'Verify' && !x && <button onClick={() => setKept(id, { change: true, amount: '', keptBook: '' })}>Nhập theo hồ sơ đã xác minh</button>}</p>}
-            {r.keptIssue === 'Payment' && <label>Tiền đã thu trừ vào {name} <select value={x?.allocation ?? ''} onChange={e => setKept(id, e.target.value ? { allocation: e.target.value as KeptOption['allocation'] } : null)}><option value="">Chọn cách trừ</option>
-              {(r.keptOptions ?? []).map(o => <option key={o.allocation} value={o.allocation}>{ALLOCATION_VI[o.allocation]}: còn giữ {formatMoney(o.foreign)} {r.currency} = {formatMoney(o.book)}</option>)}</select></label>}
+            {r.keptOptions && !x?.change && <label>Tiền đã thu trừ vào {name} <select value={x?.allocation ?? ''} onChange={e => setKept(id, e.target.value ? { allocation: e.target.value as KeptOption['allocation'] } : null)}><option value="">Mặc định: trừ đều theo tỷ lệ</option>
+              {r.keptOptions.filter(o => o.allocation !== 'Proportional').map(o => <option key={o.allocation} value={o.allocation}>{ALLOCATION_VI[o.allocation]}: còn giữ {formatMoney(o.foreign)} {r.currency} = {formatMoney(o.book)}</option>)}</select></label>}
             {x?.change && <label>Phần giữ nguyên mới của {name}, còn {formatMoney(r.foreignBalance)} {r.currency} (nhập 0 khi không còn giữ) <QtyInput inputMode="decimal" value={x.amount ?? ''} onChange={e => setKept(id, { amount: e.target.value })} /></label>}
             {x?.keptBook !== undefined && <label>Giá trị ghi sổ gốc của phần đó <MoneyInput value={x.keptBook} onChange={e => setKept(id, { keptBook: e.target.value })} /></label>}
             {x && <label>Quyết định, căn cứ {name} <input maxLength={200} value={x.reason} onChange={e => setKept(id, { reason: e.target.value })} /></label>}

@@ -22,7 +22,7 @@ Mỗi lần đánh giá lại tất toán dòng nợ cũ và mở dòng mới, n
 |---|---|
 | Chạy lại, tải lại màn, mã dòng đổi | Chênh 0, từ chối ghi bút toán trùng |
 | Có hóa đơn mới | Chạy bổ sung chỉ ghi phần của hóa đơn mới |
-| Thu một phần | Chặn đến khi kế toán chọn cách trừ: theo tỷ lệ, phần chưa dự phòng trước, hoặc phần đã dự phòng trước. Lựa chọn được lưu cả khi không có chênh lệch |
+| Thu một phần | Mặc định trừ theo tỷ lệ (chị quyết 01/01/2027), ghi rõ trên dòng. Kế toán đổi được sang trừ phần chưa dự phòng trước hoặc phần đã dự phòng trước, có căn cứ |
 | Thu hết | Không còn gì để giữ |
 | Đảo thanh toán | Khoản nợ về số cũ thì dùng lại căn cứ cũ; đảo sau khi đã đánh giá phần còn lại thì cần xác minh |
 | Sang kỳ sau | Giữ đúng giá trị gốc |
@@ -39,7 +39,3 @@ Gỡ bản sửa là đủ: trường mới trong `ResultJson` được bản c�
 ## Kiểm thử
 
 `FxTests.KeptPart` (viết trước, hỏng trên bản cũ với đúng các số 1.200.000 và 1.230.000), `fxkept.test.ts`, E2E `v137` (ghi sổ, xem trước lại chênh 0, đổi phần giữ, hủy).
-
-## Chưa quyết
-
-Mức mặc định khi thu một phần: phần mềm đang bắt chọn từng lần, chưa có mặc định.

@@ -8,12 +8,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Fx;
 
 /// <summary>
-/// Khoản nợ được thanh toán một phần sau khi đã giữ nguyên phần dự phòng: tiền thu trừ vào phần nào trước. Phần mềm không tự chọn; kế toán chọn và ghi căn cứ.
+/// Khoản nợ được thanh toán một phần sau khi đã giữ nguyên phần dự phòng: tiền thu trừ vào phần nào trước. Mặc định theo tỷ lệ; kế toán đổi được cho từng khoản và ghi căn cứ.
 /// Proportional: trừ đều theo tỷ lệ. UnprovisionedFirst: trừ phần chưa dự phòng trước. ProvisionedFirst: trừ phần đã dự phòng trước.
 /// </summary>
 public enum FxKeptAllocation { Proportional = 1, UnprovisionedFirst = 2, ProvisionedFirst = 3 }
 
-/// <summary>Vì sao chưa biết phần giữ nguyên còn bao nhiêu. Payment: khoản nợ đã thu một phần, phải chọn cách trừ. Verify: hồ sơ cũ không đủ cơ sở, phải nhập lại số nguyên tệ và giá trị ghi sổ gốc.</summary>
+/// <summary>Vì sao chưa biết phần giữ nguyên còn bao nhiêu. Payment: khoản nợ đã thu một phần, tính theo cách trừ (mặc định theo tỷ lệ). Verify: hồ sơ cũ không đủ cơ sở, phải nhập lại số nguyên tệ và giá trị ghi sổ gốc.</summary>
 public enum FxKeptIssue { None = 0, Payment = 1, Verify = 2 }
 
 public sealed record FxKeptOption(FxKeptAllocation Allocation, decimal Foreign, decimal Book);

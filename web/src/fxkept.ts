@@ -1,6 +1,6 @@
 import { parseMoney } from './money.ts'
 
-export type KeptIssue = 'None' | 'Payment' | 'Verify'
+export type KeptIssue = 'None' | 'Verify'
 export interface KeptOption { allocation: 'Proportional' | 'UnprovisionedFirst' | 'ProvisionedFirst'; foreign: string; book: string }
 /** Khoản không đánh giá lại. amount có giá trị = chỉ phần nguyên tệ đó (nợ phải thu đã trích lập dự phòng). change: đổi phần đang giữ. keptBook: giá trị ghi sổ gốc, chỉ khi hồ sơ cũ thiếu cơ sở. */
 export interface Kept { reason: string; amount?: string; change?: boolean; allocation?: KeptOption['allocation']; keptBook?: string }
