@@ -159,3 +159,11 @@ jobs:
         working-directory: web
         env:
           E2E_CONFIG: Release
+      # Log API/web của lần chạy e2e hỏng (run.mjs ghi vào web/e2e/artifacts) để xem lỗi máy chủ trả về.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        continue-on-error: true
+        with:
+          name: e2e-logs
+          path: web/e2e/artifacts
+          retention-days: 3

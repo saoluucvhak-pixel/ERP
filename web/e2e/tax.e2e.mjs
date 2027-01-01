@@ -26,16 +26,21 @@ async function signIn(u, viewport) {
   await visible(page, '.quick-add-btn')
   return page
 }
-const openFirst = async page => { await goScreen(page, 'tax'); await page.locator('tr', { hasText: '01/GTGT' }).getByRole('button', { name: 'Mở' }).first().click(); await visible(page, '[aria-label="Chỉ tiêu 22"], td:has-text("[22]")') }
+// Ngày 01 không ghi nhận nộp được hồ sơ của tháng này (ngày nộp phải sau ngày đầu kỳ): lập hồ sơ tháng trước.
+const first = isoToday().slice(8) === '01', prev = new Date(Date.UTC(Number(YEAR), Number(MONTH) - 2, 1))
+const FILE_YEAR = first ? prev.getUTCFullYear() : Number(YEAR), FILE_MONTH = first ? prev.getUTCMonth() + 1 : Number(MONTH)
+const pickYear = async (page, year) => { if (year !== Number(YEAR)) await page.getByLabel('Năm của kỳ tính thuế').selectOption(String(year)) }
+const openFirst = async (page, year = Number(YEAR)) => { await goScreen(page, 'tax'); await pickYear(page, year); await page.locator('tr', { hasText: '01/GTGT' }).getByRole('button', { name: 'Mở' }).first().click(); await visible(page, '[aria-label="Chỉ tiêu 22"], td:has-text("[22]")') }
 
 test('Hồ sơ GTGT: lập, sửa có lý do, người khác soát và duyệt, ghi nhận nộp thì khóa; đưa vào sổ và nối chứng từ nộp', { timeout: 180000 }, async () => {
   const maker = await person(['report.view', 'voucher.view', 'tax.prepare']), checker = await person(['report.view', 'voucher.view', 'tax.review', 'tax.approve', 'tax.result'])
   const page = await signIn(maker)
   await goScreen(page, 'tax')
   assert.equal(await page.getByRole('button', { name: 'Bảng tính TNCN' }).count(), 0, 'không có quyền xem lương thì không có tab TNCN')
+  await pickYear(page, FILE_YEAR)
   await page.getByRole('button', { name: 'Lập hồ sơ' }).click()
   const box = page.getByRole('dialog')
-  await box.getByLabel('Kỳ tính thuế').selectOption(`M${Number(MONTH)}`)
+  await box.getByLabel('Kỳ tính thuế').selectOption(`M${FILE_MONTH}`)
   await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] select')].at(-1).value !== '')
   await box.getByRole('button', { name: 'Lập bản nháp' }).click()
   await visible(page, 'text=Dự thảo đối chiếu, chưa dùng để nộp')
@@ -49,7 +54,7 @@ test('Hồ sơ GTGT: lập, sửa có lý do, người khác soát và duyệt, 
   for (const name of ['Soát xong', 'Duyệt', 'Xuất Excel', 'Ghi nhận đã nộp…']) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, name)
 
   const p2 = await signIn(checker)
-  await openFirst(p2)
+  await openFirst(p2, FILE_YEAR)
   assert.equal(await p2.getByLabel('Chỉ tiêu 37', { exact: true }).count(), 0, 'người soát không sửa số')
   await p2.getByRole('button', { name: 'Soát xong' }).click()
   await p2.getByRole('button', { name: 'Duyệt', exact: true }).click()

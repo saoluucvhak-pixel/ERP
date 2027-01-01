@@ -102,6 +102,6 @@ test('Sổ chi tiết vật tư và thẻ kho in được; bảng tổng hợp S
   await visible(page, 'text=Tên, quy cách vật liệu')
   await page.getByRole('button', { name: 'In', exact: true }).click()
   assert.ok((await printed(page, 's11')).text.includes('Mẫu số S11-DN'))
-  await labelled(page, 'Từ ngày').locator('input').fill(first === today ? `${today.slice(0, 4)}-01-01` : today)
+  await labelled(page, 'Từ ngày').locator('input').fill(first === today ? `${Number(today.slice(0, 4)) - 1}-01-01` : today)
   await page.waitForFunction(() => !document.querySelector('.grid.book'))
 })

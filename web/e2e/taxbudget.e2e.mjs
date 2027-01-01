@@ -18,7 +18,8 @@ async function newCompany(name) {
   await call('POST', '/admin/grants', { userId: bossId, companyId: company, roleCode: 'CHIEF_ACCOUNTANT' }, admin)
   const token = (await call('POST', '/auth/login', { userName: user, password: PW })).token, one = (m, p, b) => call(m, p, b, token, company)
   const bossToken = (await call('POST', '/auth/login', { userName: boss, password: PW })).token, two = (m, p, b) => call(m, p, b, bossToken, company)
-  await one('POST', '/fiscal-years', { code: '2026', startDate: '2026-01-01', endDate: '2026-12-31' })
+  // Bài thử ghi ngày 2026; chứng từ nháp, xem trước thuế nhà thầu lấy ngày hôm nay nên mở tới năm hiện tại.
+  for (let y = 2026; y <= Number(isoToday().slice(0, 4)); y++) await one('POST', '/fiscal-years', { code: String(y), startDate: `${y}-01-01`, endDate: `${y}-12-31` })
   for (const a of [{ code: '1111', name: 'Tiền Việt Nam', cashKind: 'Cash' }, { code: '331', name: 'Phải trả cho người bán', requiresPartner: true, balanceDisplay: 'GrossByPartner', openItemNature: 'Payable' },
     { code: '1331', name: 'Thuế GTGT được khấu trừ' }, { code: '33311', name: 'Thuế GTGT đầu ra' }, { code: '3336', name: 'Thuế tài nguyên' }, { code: '3338', name: 'Thuế khác' }, { code: '242', name: 'Chi phí trả trước' },
     { code: '6427', name: 'Chi phí dịch vụ mua ngoài' }, { code: '6428', name: 'Chi phí khác bằng tiền' }, { code: '811', name: 'Chi phí khác' }, { code: '4111', name: 'Vốn góp của chủ sở hữu' }]) await one('POST', '/accounts', { parentCode: null, ...a })
@@ -59,6 +60,7 @@ test('Bộ phận, ngân sách, kết quả theo bộ phận: khai cây bộ ph�
   await page.getByRole('button', { name: 'Lập ngân sách mới' }).click()
   const editor = page.getByLabel('Soạn ngân sách')
   await editor.getByLabel('Tên ngân sách').fill('Ngân sách chi phí 2026')
+  await editor.getByLabel('Năm tài chính').selectOption({ label: 'Năm 2026' })   // công ty thử mở tới năm hiện tại; màn chọn sẵn năm nay
   await pick(editor.getByRole('combobox', { name: 'Tài khoản dòng 1' }), A('6427'), '6427')
   await pick(editor.getByRole('combobox', { name: 'Bộ phận dòng 1' }), tb1.id, 'TB1')
   await editor.getByLabel('Số tiền dòng 1').fill('10.000.000')
@@ -77,6 +79,7 @@ test('Bộ phận, ngân sách, kết quả theo bộ phận: khai cây bộ ph�
   v = await one('POST', `/vouchers/${v.id}/submit?rowVersion=${v.rowVersion}`, {}); v = await two('POST', `/vouchers/${v.id}/approve?rowVersion=${v.rowVersion}`, {}); await two('POST', `/vouchers/${v.id}/post?rowVersion=${v.rowVersion}`, {})
 
   await page.getByRole('button', { name: 'Thực hiện so với ngân sách' }).click()
+  await page.locator('select', { has: page.locator('option', { hasText: 'Năm 2026' }) }).first().selectOption({ label: 'Năm 2026' })
   await page.getByLabel('Lũy kế đến kỳ').selectOption('12')
   await page.getByRole('button', { name: 'So sánh' }).click()
   const row = page.getByLabel('Thực hiện so với ngân sách').locator('tbody tr').first()
@@ -197,6 +200,7 @@ test('GTGT: xem trước có bảng phân bổ, đánh dấu thuế đầu vào 
   await page.getByText(/Đã tạo chứng từ nháp/).waitFor()
 
   await goScreen(page, 'tax', undefined, { tab: 'cit' })
+  await page.locator('select', { has: page.locator('option', { hasText: /^2026$/ }) }).first().selectOption('2026')   // khoản phạt ghi năm 2026; màn chọn sẵn năm nay
   const panel = page.getByLabel('Gợi ý điều chỉnh B4')
   await panel.getByText('Chưa khai ngưỡng thanh toán không dùng tiền mặt').waitFor()
   await panel.getByRole('button', { name: 'Khai ngưỡng…' }).click()

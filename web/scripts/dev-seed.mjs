@@ -47,8 +47,13 @@ for (const [userId, roleCode] of [[ketoan, 'GL_ACCOUNTANT'], [ktt, 'CHIEF_ACCOUN
 
 const k = (await call('POST', '/auth/login', { userName: 'ktt', password: creds.ktt })).token
 const as = (m, p, b) => call(m, p, b, k, company)
-const year = new Date().getFullYear()
-await as('POST', '/fiscal-years', { code: String(year), startDate: `${year}-01-01`, endDate: `${year}-12-31` })
+// Năm theo giờ Việt Nam như máy chủ: máy chạy thử giờ UTC còn ở 31/12 khi máy chủ đã sang năm mới.
+const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric' }).format(new Date()))
+// Mở cả năm trước và năm 2026 (nhiều bài thử e2e ghi ngày cố định năm 2026) tới năm hiện tại;
+// quy tắc, bộ kết chuyển, giá xuất kho, quy đổi độ khô có hiệu lực từ năm đầu đó.
+const firstYear = Math.min(2026, year - 1)
+for (let y = firstYear; y <= year; y++)
+  await as('POST', '/fiscal-years', { code: String(y), startDate: `${y}-01-01`, endDate: `${y}-12-31` })
 
 const acc = {}
 for (const a of [
@@ -96,12 +101,12 @@ const rules = [
     [{ name: 'chuyển', document: { main_account_code: 'BANK', lines: [{ amount: '9', counter_account_code: 'BANK2' }] }, expected: [{ side: 'D', account_code: 'BANK2', amount: '9' }, { side: 'C', account_code: 'BANK', amount: '9' }] }]],
 ]
 for (const [code, documentType, businessEvent, definition, testCases] of rules) {
-  const r = await as('POST', '/rules', { code, documentType, businessEvent, priority: 10, effectiveFrom: `${year}-01-01`, effectiveTo: null, definition, testCases, description: 'dev' })
+  const r = await as('POST', '/rules', { code, documentType, businessEvent, priority: 10, effectiveFrom: `${firstYear}-01-01`, effectiveTo: null, definition, testCases, description: 'dev' })
   await as('POST', `/rules/${r.id}/activate`)
 }
 // Các nghiệp vụ thu, chi còn lại của màn Hạch toán tự động (chi tạm ứng, nhân viên nộp lại tạm ứng) bật bằng định khoản mặc định.
 await as('POST', '/rules/cash-defaults')
-const set = await as('POST', '/closing/rule-sets', { code: 'DEV-CLOSE', effectiveFrom: `${year}-01-01`, effectiveTo: null, description: 'dev', steps: [
+const set = await as('POST', '/closing/rule-sets', { code: 'DEV-CLOSE', effectiveFrom: `${firstYear}-01-01`, effectiveTo: null, description: 'dev', steps: [
   { description: 'Kết chuyển doanh thu', sourcePrefixes: 'REV', targetAccountCode: 'RESULT' },
   { description: 'Kết chuyển chi phí', sourcePrefixes: 'EXP', targetAccountCode: 'RESULT' },
   { description: 'Kết chuyển lãi lỗ', sourcePrefixes: 'RESULT', targetAccountCode: 'RETAINED' }] })
@@ -110,7 +115,7 @@ await as('POST', `/closing/rule-sets/${set.id}/activate`)
 // Inventory: one warehouse per costing method the business uses, one item measured in tonnes.
 for (const [code, name, method] of [['K-FIFO', 'Kho FIFO (thử)', 'Fifo'], ['K-AVG', 'Kho bình quân tức thời (thử)', 'MovingAverage'], ['K-MON', 'Kho bình quân tháng (thử)', 'MonthlyAverage']]) {
   const w = await as('POST', '/warehouses', { code, name })
-  await as('POST', '/warehouses/costing-policy', { warehouseId: w.id, method, effectiveFrom: `${year}-01-01`, note: 'dev seed' })
+  await as('POST', '/warehouses/costing-policy', { warehouseId: w.id, method, effectiveFrom: `${firstYear}-01-01`, note: 'dev seed' })
 }
 const dam = await as('POST', '/items', { code: 'DAM', name: 'Dăm gỗ (thử)', unit: 'tấn', inventoryAccountCode: 'INV' })
 // Production: logs chipped into wood chips (a separate finished item without dryness tracking, for the costing screen).
@@ -118,7 +123,7 @@ await as('POST', '/items', { code: 'GOKEO', name: 'Gỗ keo nguyên liệu (th�
 const damsx = await as('POST', '/items', { code: 'DAMSX', name: 'Dăm thành phẩm tự sản xuất (thử)', unit: 'MT', inventoryAccountCode: 'INV' })
 await as('POST', '/production/cost-objects', { code: 'SX-DAM', name: 'Sản xuất dăm (thử)', itemId: damsx.id, wipAccountId: acc.WIP, plannedUnitCost: '700000' })
 await as('POST', `/items/${dam.id}/tracks-dryness`, { tracks: true })
-await as('POST', '/dryness-methods', { code: 'DO-KHO', description: 'BDMT = MT × độ khô% / 100; đo khi nhập, đo ở tàu khi xuất (chứng thư)', drynessDecimals: 2, bdmtDecimals: 3, effectiveFrom: `${year}-01-01`, approvalNote: 'Doanh nghiệp xác nhận 14/10/2026 (dev seed)' })
+await as('POST', '/dryness-methods', { code: 'DO-KHO', description: 'BDMT = MT × độ khô% / 100; đo khi nhập, đo ở tàu khi xuất (chứng thư)', drynessDecimals: 2, bdmtDecimals: 3, effectiveFrom: `${firstYear}-01-01`, approvalNote: 'Doanh nghiệp xác nhận 14/10/2026 (dev seed)' })
 
 // A posted sales invoice (prepared by ketoan, approved and posted by ktt) to give the screens some data.
 const e = (await call('POST', '/auth/login', { userName: 'ketoan', password: creds.ketoan })).token
