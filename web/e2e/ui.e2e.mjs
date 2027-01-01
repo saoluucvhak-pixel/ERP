@@ -533,5 +533,11 @@ test('Sao lưu tự động: quản trị bật trên màn hình, chạy thử t
   await page.close()
   await assert.rejects(call('PUT', '/admin/backups/auto-config', { enabled: false, time: '21:15', keepDays: 30 }, await ctx.login('ktt')), /403/)
   await assert.rejects(call('POST', '/admin/backups/auto-run', {}, await ctx.login('ktt')), /403/)
+  // Các thao tác sao lưu, phục hồi mới cũng chỉ dành cho quản trị hệ thống, kiểm ở máy chủ.
+  const ktt = await ctx.login('ktt')
+  for (const [method, path, body] of [['GET', '/admin/backups/prune-preview'], ['GET', '/admin/backups/storage'], ['GET', '/admin/backups/external'],
+    ['GET', `/admin/backups/restore-check?file=${files[0]}`], ['GET', `/admin/backups/issues?file=${files[0]}`], ['POST', '/admin/backups/pin', { fileName: files[0], pinned: true, reason: 'x' }],
+    ['POST', '/admin/backups/import', { fileName: files[0] }], ['POST', '/admin/backups/restore-resume', { fileName: files[0] }], ['POST', '/admin/backups/restore-rollback', { fileName: files[0] }]])
+    await assert.rejects(call(method, path, body, ktt), /403/)
   rmSync(copy, { recursive: true })
 })

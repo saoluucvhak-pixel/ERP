@@ -78,6 +78,14 @@ public sealed class PostgresBackupTools(string connectionString, string? toolsDi
         return name;
     }
 
+    /// <summary>Xóa một cơ sở dữ liệu _restored_ do lần phục hồi tạo (quay lui). Chỉ nhận đúng mẫu tên của lớp này, không bao giờ cơ sở dữ liệu đang dùng.</summary>
+    public async Task DropRestoredAsync(string name)
+    {
+        if (name == target.Database || !Regex.IsMatch(name, $"^{Regex.Escape(Prefix)}_restored_[0-9]{{14}}$")) throw new InvalidOperationException($"'{name}' không phải cơ sở dữ liệu phục hồi của sao lưu.");
+        await using var c = await OpenAsync();
+        await ExecuteAsync(c, $"DROP DATABASE IF EXISTS {Quote(name)} WITH (FORCE)");
+    }
+
     public async Task TryDropAsync(string scratch)
     {
         RequireScratch(scratch);

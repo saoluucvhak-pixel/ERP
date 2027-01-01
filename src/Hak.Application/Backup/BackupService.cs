@@ -68,6 +68,10 @@ public sealed record BackupVerification(string FileName, DateTime CreatedAt, str
     /// <summary>true: chỉ cứu riêng CSDL (và tệp đã khớp) ra vùng cách ly theo lý do quản trị nhập; không phải bản đủ để đưa vào sử dụng.</summary>
     public bool RescueOnly { get; init; }
     public string? BackupId { get; init; }
+    /// <summary>Chỉ khi phục hồi: complete | partial (CSDL đã ra, ảnh còn chờ ở PendingAttachmentsPath).</summary>
+    public string? RestoreState { get; init; }
+    public string? RestoreProblem { get; init; }
+    public string? PendingAttachmentsPath { get; init; }
 }
 
 /// <summary>
@@ -110,6 +114,8 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
 
     /// <summary>Chỉ dùng trong test: chạy ngay sau khi chụp CSDL, trước khi đọc tệp (mô phỏng thêm / xóa tệp trong lúc chụp).</summary>
     public Func<Task>? AfterSnapshotForTest { get; set; }
+    /// <summary>Chỉ dùng trong test: chạy trước khi chuyển thư mục ảnh phục hồi tới đích (mô phỏng lỗi đích).</summary>
+    public Action<string, string>? MoveForTest { get; set; }
 
     public async Task<BackupInfo> CreateAsync(Guid userId, string passphrase, string? note = null)
     {
@@ -364,6 +370,8 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
             string? restored = null;
             string? restoredFiles = null;
             string? restoredDatabase = null;
+            string? pendingFiles = null;
+            string? restoreProblem = null;
             if (restore)
             {
                 if (!databaseValid) throw new DomainException(ErrorCodes.BackupInvalid, "Bản sao lưu không vượt qua kiểm tra toàn vẹn; không khôi phục.");
@@ -384,22 +392,33 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
                 }
                 if (Directory.Exists(stagedFiles) && Directory.EnumerateFiles(stagedFiles, "*", SearchOption.AllDirectories).Any())
                 {
-                    restoredFiles = basePath + "-attachments";
-                    Directory.Move(stagedFiles, restoredFiles);
+                    var targetFiles = basePath + "-attachments";
+                    try { MoveForTest?.Invoke(stagedFiles, targetFiles); Directory.Move(stagedFiles, targetFiles); restoredFiles = targetFiles; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // CSDL đã ra nhưng chưa chuyển được ảnh: giữ ảnh ở chỗ chờ mang tên riêng (không phải tên tạm nên không bị lượt dọn xóa), ghi trạng thái từng phần để tiếp tục hoặc quay lui.
+                        pendingFiles = basePath + "-attachments.pending";
+                        Directory.Move(stagedFiles, pendingFiles);
+                        restoreProblem = $"Đã phục hồi cơ sở dữ liệu nhưng chưa chuyển được ảnh, tệp đính kèm tới {targetFiles} ({ex.GetType().Name}). Ảnh đang ở {pendingFiles}; khắc phục nơi đích rồi bấm Tiếp tục, hoặc Quay lui để bỏ lần phục hồi này.";
+                    }
                 }
             }
             result = new BackupVerification(fileName, header.CreatedAt, integrity, systemOk, companies, restored, files.Packaged, legacyProblems, restoredFiles, restoredDatabase, files.Missing)
             {
                 DatabaseValid = databaseValid, AttachmentStatus = attachmentStatus, Issues = issues.Take(IssuePage).ToList(), IssueCount = issues.Count,
                 ManifestVersion = unpacked.ManifestVersion, RescueOnly = restore && !recoveryReady, BackupId = header.BackupId ?? unpacked.BackupId,
+                RestoreState = !restore ? null : pendingFiles is null ? "complete" : "partial", RestoreProblem = restoreProblem, PendingAttachmentsPath = pendingFiles,
             };
             var actor = scheduled ? "schedule" : "user";
             Catalog.Update(fileName, r => (r ?? new BackupRecord(fileName, result.BackupId, header.CreatedAt) { Origin = header.Origin }) with
             {
                 LastVerify = new BackupVerifyRecord(clock.UtcNow, fileSize, fileSha, writeUtc, actor, userId, databaseValid, attachmentStatus, recoveryReady, issues.Count),
                 Issues = issues, ChangedAfterVerifyUtc = null,
-                LastDrill = restore && recoveryReady ? new BackupDrillRecord(clock.UtcNow, userId, true, restored ?? restoredDatabase) : r?.LastDrill,
+                LastDrill = restore && recoveryReady && pendingFiles is null ? new BackupDrillRecord(clock.UtcNow, userId, true, restored ?? restoredDatabase) : r?.LastDrill,
+                LastRestore = restore ? new BackupRestoreRecord(clock.UtcNow, userId, result.RescueOnly, restored, restoredDatabase, restoredFiles ?? (pendingFiles is null ? null : basePathOf(pendingFiles)),
+                    pendingFiles, pendingFiles is null ? "complete" : "partial", restoreProblem) : r?.LastRestore,
             });
+            static string basePathOf(string pending) => pending[..^".pending".Length];
         }
         finally
         {
@@ -665,6 +684,131 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
     public async Task PreflightAsync() { if (Postgres() is { } pg) await pg.RequireReadyAsync(); }
 
     public Task RecordAutoConfigAsync(Guid userId, object data) => LogAsync(userId, "backup.auto_config", "auto-backup", data);
+
+    // ------------------------------------------------------------------ phục hồi từng bước (ERP 24, PR 3)
+
+    /// <summary>Tiếp tục lần phục hồi dở: chuyển ảnh từ chỗ chờ tới đích đã ghi. Không đụng CSDL đang chạy.</summary>
+    public async Task<BackupRestoreRecord> ResumeRestoreAsync(Guid userId, string fileName)
+    {
+        await RequireSystemAdminAsync(userId);
+        BackupPath(fileName);
+        var rec = Catalog.Get(fileName)?.LastRestore ?? throw new DomainException(ErrorCodes.NotFound, "Bản này chưa có lần phục hồi nào.");
+        if (rec.State != "partial" || rec.AttachmentsPending is null || rec.AttachmentsTarget is null) throw new DomainException(ErrorCodes.ValidationFailed, "Lần phục hồi gần nhất không dở dang.");
+        if (!Directory.Exists(rec.AttachmentsPending)) throw new DomainException(ErrorCodes.NotFound, $"Không còn thư mục ảnh chờ {rec.AttachmentsPending}.");
+        try { Directory.Move(rec.AttachmentsPending, rec.AttachmentsTarget); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { throw new DomainException(ErrorCodes.ValidationFailed, $"Vẫn chưa chuyển được ảnh tới {rec.AttachmentsTarget} ({ex.GetType().Name}); kiểm tra nơi đích (đã có thư mục, tệp cùng tên, quyền ghi) rồi thử lại."); }
+        var done = rec with { AttachmentsPending = null, State = "complete", Problem = null };
+        Catalog.Update(fileName, r => r! with { LastRestore = done, LastDrill = done.RescueOnly ? r.LastDrill : new BackupDrillRecord(clock.UtcNow, userId, true, done.DatabaseFile ?? done.DatabaseName) });
+        await LogAsync(userId, "backup.restore_resume", fileName, new { done.AttachmentsTarget });
+        return done;
+    }
+
+    /// <summary>Quay lui lần phục hồi gần nhất: xóa đúng các tệp, thư mục, cơ sở dữ liệu do lần đó tạo (không đụng CSDL đang chạy, kho ảnh đang chạy, bản .hakbk).</summary>
+    public async Task<BackupRestoreRecord> RollbackRestoreAsync(Guid userId, string fileName)
+    {
+        await RequireSystemAdminAsync(userId);
+        BackupPath(fileName);
+        var rec = Catalog.Get(fileName)?.LastRestore ?? throw new DomainException(ErrorCodes.NotFound, "Bản này chưa có lần phục hồi nào.");
+        if (rec.State == "rolledback") return rec;
+        var root = Path.GetFullPath(options.Directory) + Path.DirectorySeparatorChar;
+        bool Ours(string? p) => p is not null && Path.GetFullPath(p).StartsWith(root, StringComparison.Ordinal) && Path.GetFileName(p) is var n && (n.StartsWith("restored-", StringComparison.Ordinal) || n.StartsWith("rescue-", StringComparison.Ordinal));
+        SqliteConnection.ClearAllPools();
+        if (Ours(rec.DatabaseFile)) foreach (var f in new[] { rec.DatabaseFile!, rec.DatabaseFile + "-wal", rec.DatabaseFile + "-shm" }) TryDelete(f);
+        foreach (var d in new[] { rec.AttachmentsTarget, rec.AttachmentsPending })
+            if (Ours(d) && Directory.Exists(d)) Directory.Delete(d!, true);
+        if (rec.DatabaseName is { } name && Postgres() is { } pg) await pg.DropRestoredAsync(name);
+        var back = rec with { State = "rolledback", AttachmentsPending = null, Problem = null };
+        Catalog.Update(fileName, r => r! with { LastRestore = back });
+        await LogAsync(userId, "backup.restore_rollback", fileName, new { rec.DatabaseFile, rec.DatabaseName, rec.AttachmentsTarget });
+        return back;
+    }
+
+    public sealed record RestoreCheck(string FileName, string? PackageProvider, string CurrentProvider, bool ProviderOk, bool ToolsOk, string? ToolsProblem, bool MasterKeyConfigured,
+        long? FreeBytes, long NeededBytes, bool SpaceOk, bool? LastVerifyRecoveryReady, DateTime? LastVerifyUtc, IReadOnlyList<string> Problems);
+
+    /// <summary>
+    /// Kiểm tra trước khi phục hồi (không giải mã, không ghi gì): gói cùng chế độ lưu (SQLite / PostgreSQL) với phần mềm đang chạy, công cụ PostgreSQL, khóa chủ (để đọc bí mật ứng dụng),
+    /// chỗ trống cho dữ liệu giải ra và bản phục hồi, kết quả kiểm tra gần nhất.
+    /// </summary>
+    public async Task<RestoreCheck> RestoreCheckAsync(Guid userId, string fileName, bool masterKeyConfigured)
+    {
+        await RequireSystemAdminAsync(userId);
+        var path = BackupPath(fileName);
+        BackupHeader h;
+        await using (var s = File.OpenRead(path)) h = BackupFile.ReadHeader(s);
+        var problems = new List<string>();
+        var packageProvider = h.SourceProvider.StartsWith("PostgreSQL", StringComparison.Ordinal) ? "PostgreSQL" : h.SourceProvider.StartsWith("SQLite", StringComparison.Ordinal) ? "SQLite" : null;
+        var providerOk = packageProvider is null || packageProvider == ProviderName;
+        if (!providerOk) problems.Add($"Gói là của chế độ {packageProvider}, phần mềm đang chạy {ProviderName}: cần mở phần mềm ở chế độ {packageProvider} để phục hồi.");
+        if (packageProvider is null) problems.Add("Gói do phiên bản cũ tạo, không ghi chế độ lưu: kiểm tra sẽ cho biết.");
+        string? toolsProblem = null;
+        try { await PreflightAsync(); } catch (DomainException ex) { toolsProblem = ex.Message; problems.Add(ex.Message); }
+        if (!masterKeyConfigured) problems.Add("Máy này chưa có khóa chủ (secret.key): phục hồi được sổ nhưng chuỗi nhật ký có khóa và các bí mật ứng dụng (mật khẩu kết nối, khóa tích hợp) cần đúng khóa chủ cũ hoặc phải cấp lại.");
+        var need = 3 * h.PlaintextLength + 64L * 1024 * 1024;   // gói giải mã, dữ liệu giải ra, bản phục hồi
+        var free = FreeBytes(options.Directory);
+        var spaceOk = free is null || free >= need;
+        if (!spaceOk) problems.Add($"Ổ chứa thư mục sao lưu còn {free!.Value / 1024 / 1024:N0} MB, cần khoảng {need / 1024 / 1024:N0} MB.");
+        var lv = Catalog.Get(fileName)?.LastVerify;
+        if (lv is null) problems.Add("Bản này chưa được kiểm tra đầy đủ trên máy này: bước phục hồi sẽ kiểm tra trước.");
+        else if (!lv.RecoveryReady) problems.Add(lv.DatabaseValid ? "Lần kiểm tra gần nhất: CSDL đạt nhưng hồ sơ đính kèm chưa đủ (chỉ cứu riêng CSDL được)." : "Lần kiểm tra gần nhất không đạt: không phục hồi được.");
+        return new RestoreCheck(fileName, packageProvider, ProviderName, providerOk, toolsProblem is null, toolsProblem, masterKeyConfigured, free, need, spaceOk, lv?.RecoveryReady, lv?.AtUtc, problems);
+    }
+
+    /// <summary>
+    /// Lấy một gói từ nơi chép ngoài về thư mục sao lưu chính để kiểm tra, phục hồi (khi máy gốc đã mất, chỉ còn bản ngoài). Chỉ nhận tên tệp .hakbk nằm thẳng trong thư mục đó;
+    /// chép ra tên tạm riêng rồi đổi tên, không ghi đè; đã có tệp cùng tên cùng nội dung thì thôi.
+    /// </summary>
+    public async Task<BackupInfo> ImportAsync(Guid userId, string sourceDirectory, string fileName)
+    {
+        await RequireSystemAdminAsync(userId);
+        if (string.IsNullOrWhiteSpace(fileName) || fileName != Path.GetFileName(fileName) || !fileName.EndsWith(".hakbk", StringComparison.Ordinal))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Tên file sao lưu không hợp lệ.");
+        var source = Path.Combine(sourceDirectory, fileName);
+        if (!File.Exists(source)) throw new DomainException(ErrorCodes.NotFound, $"Không có {fileName} ở {sourceDirectory}.");
+        await using (var s = File.OpenRead(source)) BackupFile.ReadHeader(s);   // không phải gói HAK thì dừng
+        Directory.CreateDirectory(options.Directory);
+        using var job = JobLease.Acquire(options.Directory);
+        var target = Path.Combine(options.Directory, fileName);
+        if (File.Exists(target))
+        {
+            if (BackupCatalog.HashFile(target).Sha256 != BackupCatalog.HashFile(source).Sha256)
+                throw new DomainException(ErrorCodes.DuplicateCode, $"Thư mục sao lưu đã có {fileName} khác nội dung; không ghi đè.");
+        }
+        else
+        {
+            var temp = Path.Combine(options.Directory, $".writing-{job.Id}.part");
+            try
+            {
+                await using (var from = File.OpenRead(source))
+                await using (var to = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { await from.CopyToAsync(to); to.Flush(flushToDisk: true); }
+                File.Move(temp, target, overwrite: false);
+            }
+            finally { TryDelete(temp); }
+        }
+        BackupHeader h;
+        await using (var s = File.OpenRead(target)) h = BackupFile.ReadHeader(s);
+        Catalog.Update(fileName, r => (r ?? new BackupRecord(fileName, h.BackupId, h.CreatedAt) { Origin = h.Origin, InstallationId = h.InstallationId }) with { ImportedFrom = sourceDirectory });
+        await LogAsync(userId, "backup.import", fileName, new { from = sourceDirectory });
+        return (await ListAsync(userId)).Single(b => b.FileName == fileName);
+    }
+
+    /// <summary>Tệp .hakbk ở một thư mục ngoài (để chọn gói từ bản ngoài): chỉ đọc phần đầu.</summary>
+    public async Task<IReadOnlyList<BackupInfo>> ListExternalAsync(Guid userId, string directory)
+    {
+        await RequireSystemAdminAsync(userId);
+        if (!Directory.Exists(directory)) throw new DomainException(ErrorCodes.NotFound, $"Không thấy thư mục {directory} (ổ ngoài chưa cắm?).");
+        var list = new List<BackupInfo>();
+        foreach (var path in Directory.GetFiles(directory, "*.hakbk").OrderByDescending(p => p, StringComparer.Ordinal))
+            try
+            {
+                await using var s = File.OpenRead(path);
+                var h = BackupFile.ReadHeader(s);
+                list.Add(new BackupInfo(Path.GetFileName(path), s.Length, h.CreatedAt, h.PlaintextLength, h.PlaintextSha256, h.Note) { BackupId = h.BackupId, Origin = h.Origin });
+            }
+            catch (DomainException) { }
+        return list;
+    }
 
     // ------------------------------------------------------------------ vùng tạm, khóa, dung lượng (ERP 24, PR 2)
 
