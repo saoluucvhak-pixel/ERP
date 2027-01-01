@@ -335,8 +335,8 @@ export function ProcurementView() {
         </table></div>
       </div>
 
-      <PurchaseControlPanel />
       <ReinspectionsPanel tick={reinspTick} />
+      <PurchaseControlPanel />
     </>
   )
 }

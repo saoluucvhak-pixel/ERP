@@ -49,6 +49,14 @@ public static class CycleEndpoints
         api.MapPost("/procurement/acceptances/{id:guid}/cancel", async (HttpContext http, Guid id, ReasonRequest r, PaymentAcceptanceService s) =>
             Results.Ok(Dto(await s.CancelAsync(await http.SessionAsync(), id, r.Reason))));
 
+        // ERP 22: hậu kiểm phiếu nhập đã ghi sổ (biên bản lúc ghi giữ nguyên; người khác duyệt; không ghi sổ).
+        api.MapGet("/procurement/reinspections", async (HttpContext http, Guid? stockDocumentId, GoodsReinspectionService s, IClock clock) => Results.Ok(await s.ListAsync(await http.SessionAsync(), clock.Today(), stockDocumentId)));
+        api.MapPost("/procurement/reinspections", async (HttpContext http, ReinspectionInput r, GoodsReinspectionService s) => { var x = await s.CreateAsync(await http.SessionAsync(), r); return Results.Ok(new { x.Id, x.Number }); });
+        api.MapPost("/procurement/reinspections/{id:guid}/approve", async (HttpContext http, Guid id, long rowVersion, ReinspectionDecisionRequest r, GoodsReinspectionService s) =>
+        { var x = await s.ApproveAsync(await http.SessionAsync(), id, r.Note, rowVersion); return Results.Ok(new { x.Id, x.Number }); });
+        api.MapPost("/procurement/reinspections/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, GoodsReinspectionService s) =>
+        { var x = await s.CancelAsync(await http.SessionAsync(), id, r.Reason, rowVersion); return Results.Ok(new { x.Id, x.Number }); });
+
         // Cung ứng: biên bản kiểm nghiệm và đối chiếu nhiều bên của hóa đơn mua.
         api.MapGet("/procurement/receipts", async (HttpContext http, bool? onlyPending, GoodsInspectionService s) => Results.Ok(await s.ReceiptsAsync(await http.SessionAsync(), onlyPending ?? false)));
         api.MapPost("/procurement/inspections", async (HttpContext http, InspectionInput r, GoodsInspectionService s) =>
@@ -61,13 +69,6 @@ public static class CycleEndpoints
             var b = await s.CancelAsync(await http.SessionAsync(), id, r.Reason);
             return Results.Ok(new { b.Id, b.Number });
         });
-        // ERP 22: hậu kiểm phiếu nhập đã ghi sổ (biên bản lúc ghi giữ nguyên; người khác duyệt; không ghi sổ).
-        api.MapGet("/procurement/reinspections", async (HttpContext http, Guid? stockDocumentId, GoodsReinspectionService s, IClock clock) => Results.Ok(await s.ListAsync(await http.SessionAsync(), clock.Today(), stockDocumentId)));
-        api.MapPost("/procurement/reinspections", async (HttpContext http, ReinspectionInput r, GoodsReinspectionService s) => { var x = await s.CreateAsync(await http.SessionAsync(), r); return Results.Ok(new { x.Id, x.Number }); });
-        api.MapPost("/procurement/reinspections/{id:guid}/approve", async (HttpContext http, Guid id, long rowVersion, ReinspectionDecisionRequest r, GoodsReinspectionService s) =>
-        { var x = await s.ApproveAsync(await http.SessionAsync(), id, r.Note, rowVersion); return Results.Ok(new { x.Id, x.Number }); });
-        api.MapPost("/procurement/reinspections/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, GoodsReinspectionService s) =>
-        { var x = await s.CancelAsync(await http.SessionAsync(), id, r.Reason, rowVersion); return Results.Ok(new { x.Id, x.Number }); });
         api.MapGet("/procurement/invoices/{id:guid}/match", async (HttpContext http, Guid id, PurchaseMatchService s) => Results.Ok(await s.MatchAsync(await http.SessionAsync(), id)));
 
         // Cung ứng: đề nghị mua vật tư, hàng hóa (không ghi Nhật ký) → duyệt → đơn mua nháp. Thao tác của người dùng gửi rowVersion của bản đang xem.
