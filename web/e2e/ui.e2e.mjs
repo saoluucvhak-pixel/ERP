@@ -358,6 +358,7 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   await page.close()
   // Người khác xác nhận, chốt số sổ rồi lập phiếu.
   page = await open('ktt'); await goScreen(page, 'stock', undefined, { stockTab: 'count' })
+  await page.getByLabel('Từ ngày').first().fill('2026-12-01')   // biên bản ngày 16/12/2026; màn mở theo tháng này
   const row = () => page.getByRole('table', { name: 'Biên bản kiểm kê kho' }).locator('tbody tr', { hasText: number })
   await row().getByRole('button', { name: 'Xem / In' }).click(); await page.click('button:text-is("Xác nhận")'); await visible(page, `text=Đã xác nhận biên bản ${number}`)
   await row().getByRole('button', { name: 'Xem / In' }).click()
