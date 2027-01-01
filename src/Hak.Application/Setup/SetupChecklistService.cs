@@ -12,13 +12,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Setup;
 
-/// <param name="Key"><c>regime</c>, <c>accounts</c>, <c>roles</c>, <c>stock</c>, <c>vat</c>, <c>closing</c>, <c>approval</c>, <c>opening</c>: màn hình dựa vào đây để mở đúng chỗ xử lý.</param>
+/// <param name="Key"><c>regime</c>, <c>accounts</c>, <c>roles</c>, <c>stock</c>, <c>vat</c>, <c>closing</c>, <c>approval</c>, <c>operation</c>, <c>opening</c>: màn hình dựa vào đây để mở đúng chỗ xử lý.</param>
 /// <param name="Detail">Tình trạng hiện nay; khi chưa xong thì nói còn thiếu gì.</param>
 public sealed record SetupStep(string Key, string Title, bool Done, string Detail);
 public sealed record SetupChecklist(DateOnly AsOf, bool? VatQuarterly, bool HasFiscalYear, IReadOnlyList<SetupStep> Steps);
 
 /// <summary>
-/// Tám việc thiết lập ban đầu của công ty, theo đúng thứ tự phải làm: việc sau dựa vào việc trước. Chỉ đọc; không chặn ghi sổ thay cho các kiểm tra sẵn có của từng phân hệ.
+/// Chín việc thiết lập ban đầu của công ty, theo đúng thứ tự phải làm: việc sau dựa vào việc trước. Chỉ đọc; không chặn ghi sổ thay cho các kiểm tra sẵn có của từng phân hệ.
 /// </summary>
 public sealed class SetupChecklistService(HakDbContext db, IClock clock)
 {
@@ -54,6 +54,7 @@ public sealed class SetupChecklistService(HakDbContext db, IClock clock)
         var drafts = closing.Count(r => r.Status == RuleStatus.Draft);
 
         var (approvalDone, approval) = await ApprovalAsync(ctx.CompanyId, company.RequireDistinctApprover);
+        var (operationDone, operation) = await OperationAsync(ctx.CompanyId);
 
         var year = await db.FiscalYears.AsNoTracking().Where(f => f.CompanyId == ctx.CompanyId && f.StartDate <= today && f.EndDate >= today).Select(f => f.Code).FirstOrDefaultAsync();
         var openings = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId && v.VoucherType == VoucherTypes.OpeningBalance && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed)
@@ -75,6 +76,7 @@ public sealed class SetupChecklistService(HakDbContext db, IClock clock)
             new("closing", "Bộ quy tắc kết chuyển cuối kỳ", inForce.Count > 0, inForce.Count > 0 ? $"Đang hiệu lực: {string.Join(", ", inForce.Select(r => $"{r.Code} phiên bản {r.Version}"))}."
                 : drafts > 0 ? $"Có {drafts} bản nháp chưa kích hoạt." : "Chưa có bộ quy tắc nào đang hiệu lực."),
             new("approval", "Quy trình lập và duyệt", approvalDone, approval),
+            new("operation", "Đủ quyền vận hành từ lập đến ghi sổ", operationDone, operation),
             new("opening", "Năm tài chính và số dư đầu kỳ", year is not null && openingDone,
                 year is null ? $"Chưa mở năm tài chính chứa ngày {today.Vn()}." : $"Năm {year} đã mở. " + openingDetail),
         ]);
@@ -110,6 +112,24 @@ public sealed class SetupChecklistService(HakDbContext db, IClock clock)
             return (false, $"Đợt {batch.Code} đã kiểm nhưng sau đó có chứng từ ghi sổ vào ngày cắt hoặc trước ({string.Join(", ", changed)}): số dư ban đầu đã đổi, cần đối chiếu và kiểm lại.");
         return (true, batch.NoOpening ? $"Đợt {batch.Code} xác nhận công ty không có số đầu kỳ: {batch.NoOpeningReason}"
             : $"Đợt chuyển số {batch.Code} phiên bản {batch.Version} (ngày cắt {batch.Cutoff.Vn()}) đã kiểm khớp tổng kiểm soát." + (posted.Count > 0 ? $" Số dư đầu kỳ: {string.Join(", ", posted)}." : ""));
+    }
+
+    /// <summary>
+    /// Đủ người vận hành chuỗi lập → gửi → duyệt → ghi sổ (rà soát đợt 23): tách khỏi "đủ người lập và duyệt" của <see cref="ApprovalAsync"/>. Quyền gộp qua mọi vai trò
+    /// của người dùng đang hoạt động tại công ty này (thu hồi một vai trò mà quyền còn từ vai trò khác vẫn tính; người ngừng hoạt động, công ty khác không tính).
+    /// Cùng các quyền mà <c>AccountingEngine</c> kiểm ở từng bước.
+    /// </summary>
+    private async Task<(bool Done, string Detail)> OperationAsync(Guid companyId)
+    {
+        string[] steps = [Permissions.VoucherCreate, Permissions.VoucherSubmit, Permissions.VoucherApprove, Permissions.VoucherPost];
+        var held = await (from g in db.UserCompanyRoles join u in db.Users on g.UserId equals u.Id
+                          join p in db.Set<RolePermission>() on g.RoleId equals p.RoleId
+                          where g.CompanyId == companyId && u.IsActive && steps.Contains(p.Permission)
+                          select p.Permission).AsNoTracking().Distinct().ToListAsync();
+        var names = new Dictionary<string, string> { [Permissions.VoucherCreate] = "lập", [Permissions.VoucherSubmit] = "gửi duyệt", [Permissions.VoucherApprove] = "duyệt", [Permissions.VoucherPost] = "ghi sổ" };
+        var missing = steps.Where(p => !held.Contains(p)).Select(p => names[p]).ToList();
+        return missing.Count == 0 ? (true, "Có người được lập, gửi duyệt, duyệt và ghi sổ chứng từ.")
+            : (false, $"Chưa có người dùng đang hoạt động nào được {string.Join(", ", missing)} chứng từ: chứng từ sẽ dừng ở bước đó. Cấp vai trò có quyền này ở Quản trị, người dùng và phân quyền.");
     }
 
     /// <summary>Bật kiểm soát hai người mà không có đủ hai người thì mọi chứng từ dừng ở bước duyệt, nên coi là chưa xong.</summary>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { effectivePermissions, grantEffect, revokeEffect, type PermissionModule } from './access'
+import { roleSetupNote } from './openingaccess'
 import { askConfirm, askForm, askText } from './ask'
 import { DatabaseChoice } from './DatabaseChoice'
 import { ErrorBox } from './common'
@@ -215,6 +216,10 @@ function Users({ me, reload }: { me: Me; reload: number }) {
   const target = users.find(u => u.id === grant.userId)
   const gains = target && grant.companyId && grant.roleCode ? grantEffect(target.grants, grant.companyId, grant.roleCode, roles, catalog) : null
   const viewed = users.find(u => u.id === shown)
+  // Rà soát đợt 23, phương án 1: quyền gộp mọi vai trò tại một công ty; báo vai trò phối hợp khi quản trị công ty đứng riêng hoặc kế toán thiếu quyền mở năm.
+  const codesAt = (grants: UserRow['grants'], companyId: string) => new Set(effectivePermissions(grants, companyId, roles, catalog).flatMap(m => m.permissions.map(p => p.code)))
+  const afterGrant = target && grant.companyId && grant.roleCode
+    ? roleSetupNote(new Set([...codesAt(target.grants, grant.companyId), ...(roles.find(r => r.code === grant.roleCode)?.permissions ?? [])])) : null
 
   return (
     <section className="panel" data-section="users" id="user-admin">
@@ -240,6 +245,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
         <h4>Quyền thực tế của {viewed.userName} tại {ccode}</h4>
         <table className="grid" aria-label={`Quyền thực tế tại ${ccode}`}><thead><tr><th>Phân hệ</th><th>Thao tác</th><th>Vai trò cấp</th></tr></thead>
           <tbody>{effectivePermissions(viewed.grants, cid, roles, catalog).flatMap(m => m.permissions.map((x, i) => <tr key={x.code}><td>{i === 0 ? m.label : ''}</td><td>{x.label}</td><td>{x.from.join(', ')}</td></tr>))}</tbody></table>
+        {(() => { const note = roleSetupNote(codesAt(viewed.grants, cid)); return note && <p className="msg error" role="status">{note}</p> })()}
       </div>)}
 
       <h4>Thêm người dùng</h4>
@@ -258,6 +264,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
         <button disabled={busy || !grant.userId || !grant.companyId || !grant.roleCode} onClick={() => act(() => post('/admin/grants', grant), 'Đã cấp vai trò.')}>Cấp</button>
       </div>
       {gains && <p className="muted">{gains.length ? `${target!.userName} sẽ có thêm: ${gains.join(', ')}.` : `${target!.userName} đã có đủ các quyền của vai trò này.`}</p>}
+      {afterGrant && <p className="muted" role="status">Sau khi cấp: {afterGrant}</p>}
       <details><summary>Quyền của từng vai trò mặc định</summary>
         <table className="grid"><tbody>{roles.map(r => <tr key={r.code}><td>{r.name}</td><td style={{ whiteSpace: 'normal' }}>{r.permissions.join(', ')}</td></tr>)}</tbody></table>
       </details>
