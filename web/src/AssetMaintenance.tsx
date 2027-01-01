@@ -23,6 +23,7 @@ import { RepairButtons } from './AssetPrint'
 import { QtyInput } from './QtyInput'
 import { lineLots, tracksLots } from './lots'
 import { LotField } from './LotField'
+import { repairMaterials } from './repairmaterials'
 
 const RepairCostsModal = lazy(() => loadPart(import('./RepairCosts')).then(m => ({ default: m.RepairCostsModal })))
 
@@ -58,6 +59,8 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   const kpi = kpiRows ?? []
   const [rq, setRq] = useState({ assetId: '', priority: 'Medium', description: '' })
   const [plan, setPlan] = useState<{ id: string | null; requestId: string | null; assetId: string; type: 'Emergency' | 'Preventive'; description: string; vendor: string; tech: string; cause: string; solution: string; labor: string; mats: MatLine[] } | null>(null)
+  const [planProblems, setPlanProblems] = useState<string[]>([])
+  const openPlan = (p: NonNullable<typeof plan> | null) => { setPlanProblems([]); setPlan(p) }
   const [issue, setIssue] = useState<{ id: string; number: string; warehouseId: string; accountId: string; costCenterId?: string; lots?: Record<string, string> } | null>(null)
   const centers = useCostCenters()
   const [test, setTest] = useState<{ id: string; number: string; labor: string; note: string } | null>(null)
@@ -108,14 +111,16 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   const savePlan = () => {
     if (!plan) return
     const labor = money(plan.labor)
-    const materials = plan.mats.filter(m => m.itemId)
-    const parsed = materials.map(m => ({ itemId: m.itemId, quantity: parseMoney(m.qty), unitPrice: money(m.price) }))
-    if (labor == null || parsed.some(m => m.quantity == null || m.unitPrice == null)) { setError(new Error('Có ô số không hợp lệ.')); return }
+    // Chỉ bỏ dòng vật tư trống hoàn toàn; dòng có số lượng, đơn giá mà thiếu mã thì chặn, giữ nguyên phương án đang nhập.
+    const { materials: parsed, problems } = repairMaterials(plan.mats)
+    const all = [...(labor == null ? [`Dự toán nhân công "${plan.labor.trim()}" không hợp lệ.`] : []), ...problems]
+    setPlanProblems(all)
+    if (all.length) return
     const body = { assetId: plan.assetId, type: plan.type, reportedDate: today(), description: plan.description, requestId: plan.requestId, scheduleId: null, vendor: plan.vendor || null, assignedTech: plan.tech || null,
       rootCause: plan.cause || null, solutionPlan: plan.solution || null, estimatedLaborCost: labor, materials: parsed }
-    act(plan.id ? 'Đã lưu phương án.' : 'Đã lập phiếu thi công.', async () => { if (plan.id) await put(`/assets/repairs/${plan.id}/plan`, body); else await post('/assets/repairs', body); setPlan(null) })
+    act(plan.id ? 'Đã lưu phương án.' : 'Đã lập phiếu thi công.', async () => { if (plan.id) await put(`/assets/repairs/${plan.id}/plan`, body); else await post('/assets/repairs', body); openPlan(null) })
   }
-  const editPlan = (r: Repair) => setPlan({ id: r.id, requestId: null, assetId: r.assetId, type: r.type, description: r.description, vendor: r.vendor ?? '', tech: r.assignedTech ?? '', cause: r.rootCause ?? '', solution: r.solutionPlan ?? '',
+  const editPlan = (r: Repair) => openPlan({ id: r.id, requestId: null, assetId: r.assetId, type: r.type, description: r.description, vendor: r.vendor ?? '', tech: r.assignedTech ?? '', cause: r.rootCause ?? '', solution: r.solutionPlan ?? '',
     labor: r.estimatedLaborCost === '0' ? '' : formatMoney(r.estimatedLaborCost), mats: r.materials.map(m => ({ itemId: m.itemId, qty: formatMoney(m.qtyRequested), price: formatMoney(m.unitPrice) })) })
   const setMat = (i: number, patch: Partial<MatLine>) => plan && setPlan({ ...plan, mats: plan.mats.map((m, k) => k === i ? { ...m, ...patch } : m) })
 
@@ -140,14 +145,14 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           <tbody>{shownReqs.map(r => <tr key={r.id}><td>{r.number}</td><td>{r.assetCode} – {r.assetName}</td><td>{PRIORITY_VI[r.priority]}</td><td>{r.description}<PhotosToggle entityType="maintenance_request" entityId={r.id} count={photoN[r.id] ?? 0} onChange={() => load()} /></td><td>{formatDateTime(r.reportedAt)}</td>
             <td>{REQ_VI[r.status]}{r.workOrderNumber ? ` · ${r.workOrderNumber}` : ''}{r.status === 'Rejected' && r.note ? ` — ${r.note}` : ''}</td>
             <td style={{ display: 'flex', gap: 6 }}>{(r.status === 'New' || r.status === 'Surveying') && <>
-              {!r.workOrderNumber && <button disabled={busy} onClick={() => setPlan({ id: null, requestId: r.id, assetId: r.assetId, type: 'Emergency', description: r.description, vendor: '', tech: '', cause: '', solution: '', labor: '', mats: [] })}>Khảo sát, lập phương án</button>}
+              {!r.workOrderNumber && <button disabled={busy} onClick={() => openPlan({ id: null, requestId: r.id, assetId: r.assetId, type: 'Emergency', description: r.description, vendor: '', tech: '', cause: '', solution: '', labor: '', mats: [] })}>Khảo sát, lập phương án</button>}
               <button disabled={busy} onClick={async () => { const reason = await ask('Lý do từ chối yêu cầu:'); if (reason) act(`Đã từ chối ${r.number}.`, () => post(`/assets/maintenance/requests/${r.id}/reject`, { reason })) }}>Từ chối</button></>}</td></tr>)}
             {shownReqs.length === 0 && <tr><td colSpan={7} className="muted">{reqs.length === 0 ? 'Chưa có yêu cầu sửa chữa.' : 'Không có yêu cầu khớp bộ lọc.'}</td></tr>}</tbody></table></div>
       </section>
 
       <section className="panel" data-section="orders" aria-label="Phiếu thi công">
         <h3>Phiếu thi công sửa chữa, bảo trì <span className="muted">· Nháp → Chờ duyệt → Đã duyệt → Đang thi công → Chờ nghiệm thu → Đã nghiệm thu → Đã đóng. Không ghi Nhật ký; vật tư xuất bằng phiếu xuất kho (ghi sổ ở màn Kho). Người duyệt khác người lập.</span></h3>
-        <div className="toolbar"><button onClick={() => setPlan({ id: null, requestId: null, assetId: '', type: 'Emergency', description: '', vendor: '', tech: '', cause: '', solution: '', labor: '', mats: [] })}>Lập phiếu thi công</button></div>
+        <div className="toolbar"><button onClick={() => openPlan({ id: null, requestId: null, assetId: '', type: 'Emergency', description: '', vendor: '', tech: '', cause: '', solution: '', labor: '', mats: [] })}>Lập phiếu thi công</button></div>
         {plan && <div className="panel" style={{ background: 'var(--bg-soft, #f7f8fa)' }}>
           <div className="form-row">
             <label>Tài sản<select aria-label="Tài sản thi công" value={plan.assetId} disabled={!!plan.id || !!plan.requestId} onChange={e => setPlan({ ...plan, assetId: e.target.value })}><option value="">—</option>{active.map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select></label>
@@ -162,16 +167,17 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
             <label>Dự toán nhân công<MoneyInput aria-label="Dự toán nhân công" value={plan.labor} onChange={e => setPlan({ ...plan, labor: e.target.value })} /></label>
           </div>
           {plan.assetId && warnFor(plan.assetId)}
+          {planProblems.map(p => <div key={p} className="msg error" role="alert">{p}</div>)}
           <table className="grid"><thead><tr><th>Vật tư, phụ tùng thay thế</th><th className="num">Số lượng</th><th className="num">Đơn giá</th><th /></tr></thead>
             <tbody>{plan.mats.map((m, i) => <tr key={i}>
               <td><ItemSelect ariaLabel={`Vật tư ${i + 1}`} items={choices(items, m.itemId)} value={m.itemId} onChange={itemId => setMat(i, { itemId })} /></td>
               <td><QtyInput className="num" aria-label={`Số lượng vật tư ${i + 1}`} value={m.qty} onChange={e => setMat(i, { qty: e.target.value })} size={8} /></td>
               <td><MoneyInput aria-label={`Đơn giá vật tư ${i + 1}`} value={m.price} onChange={e => setMat(i, { price: e.target.value })} size={10} /></td>
-              <td><button onClick={() => setPlan({ ...plan, mats: plan.mats.filter((_, k) => k !== i) })}>Bỏ</button></td></tr>)}</tbody></table>
+              <td><button onClick={() => { setPlanProblems([]); setPlan({ ...plan, mats: plan.mats.filter((_, k) => k !== i) }) }}>Bỏ</button></td></tr>)}</tbody></table>
           <div className="toolbar">
             <button onClick={() => setPlan({ ...plan, mats: [...plan.mats, { itemId: '', qty: '', price: '' }] })}>+ Thêm vật tư</button>
             <button className="primary" disabled={busy || !plan.assetId || !plan.description.trim()} onClick={savePlan}>{plan.id ? 'Lưu phương án' : 'Lập phiếu'}</button>
-            <button onClick={() => setPlan(null)}>Đóng</button></div>
+            <button onClick={() => openPlan(null)}>Đóng</button></div>
         </div>}
         <SmartFilter label="Phiếu thi công" dateLabel="ngày lập phiếu" state={fw} patch={pfw} clear={cfw} shown={shownWos.length} total={wos.length} note={cappedNote(wos.length)} placeholder="Tìm số, tài sản, nội dung, kỹ thuật viên; ví dụ: >5tr"
           selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
