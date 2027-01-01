@@ -185,7 +185,9 @@ test('R04: Kiểm tra chứng từ Nợ 100 / Có 90 hiện lỗi chi tiết, kh
   const page = await open('ketoan')
   await page.click('.sidebar button:has-text("Tổng hợp")')
   await page.click('[role=tab]:has-text("Chứng từ kế toán")')
-  await page.locator('tr', { hasText: v.number }).first().click()
+  // Danh sách mỗi trang 200 chứng từ, xếp ngày tăng dần: khi bộ e2e lập hơn 200 chứng từ trong ngày, chứng từ mới nằm ở trang sau. Mở thẳng chứng từ thay vì tìm dòng.
+  await goScreen(page, 'vouchers', undefined, { open: { type: 'voucher', id: v.id } })
+  await page.locator('button:has-text("Kiểm tra")').first().waitFor()
   await page.click('button:has-text("Kiểm tra")')
   const msg = page.locator('.msg.error')
   await msg.first().waitFor({ state: 'visible' })
