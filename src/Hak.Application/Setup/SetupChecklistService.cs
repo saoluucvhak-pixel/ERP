@@ -33,13 +33,21 @@ public sealed class SetupChecklistService(HakDbContext db, IClock clock)
 
         var usable = await db.Accounts.CountAsync(a => a.CompanyId == ctx.CompanyId && a.IsActive && a.IsPostable);
 
-        var mapped = (await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId).Select(m => m.RoleCode).ToListAsync()).ToHashSet(StringComparer.Ordinal);
+        // Vai trò ánh xạ vào tài khoản đã ngừng dùng hoặc đã thành TK tổng hợp thì chứng từ tự sinh không ghi được: coi như chưa ánh xạ (rà soát đợt 23).
+        var mappings = await (from m in db.AccountRoleMappings.AsNoTracking()
+                              join a in db.Accounts.AsNoTracking() on m.AccountId equals a.Id
+                              where m.CompanyId == ctx.CompanyId
+                              select new { m.RoleCode, a.Code, a.IsActive, a.IsPostable }).ToListAsync();
+        var mapped = mappings.Where(m => m.IsActive && m.IsPostable).Select(m => m.RoleCode).ToHashSet(StringComparer.Ordinal);
+        var stale = mappings.Where(m => !(m.IsActive && m.IsPostable)).OrderBy(m => m.RoleCode, StringComparer.Ordinal).ToList();
         var needed = AccountRoles.Known.Where(r => !r.Optional).ToList();
         var missing = needed.Where(r => !mapped.Contains(r.Code)).ToList();
 
         var warehouses = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId && w.IsActive).Select(w => new { w.Id, w.Code }).OrderBy(w => w.Code).ToListAsync();
-        var priced = (await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).Select(p => p.WarehouseId).Distinct().ToListAsync()).ToHashSet();
-        var unpriced = warehouses.Where(w => !priced.Contains(w.Id)).Select(w => w.Code).ToList();
+        // Cùng quy tắc với StockService.MethodForAsync: phương pháp có hiệu lực tại ngày (không phải "đã từng khai"); kho chỉ có phương pháp áp dụng từ ngày sau thì chưa xong.
+        var policies = await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).Select(p => new { p.WarehouseId, p.EffectiveFrom }).ToListAsync();
+        var unpriced = warehouses.Where(w => !policies.Any(p => p.WarehouseId == w.Id && p.EffectiveFrom <= today))
+            .Select(w => policies.Where(p => p.WarehouseId == w.Id).Select(p => (DateOnly?)p.EffectiveFrom).Min() is { } from ? $"{w.Code} (áp dụng từ {from.Vn()})" : w.Code).ToList();
 
         var closing = await db.ClosingRuleSets.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId).Select(r => new { r.Code, r.Version, r.Status, r.EffectiveFrom, r.EffectiveTo }).ToListAsync();
         var inForce = closing.Where(r => r.Status == RuleStatus.Active && r.EffectiveFrom <= today && (r.EffectiveTo is null || r.EffectiveTo >= today)).OrderBy(r => r.Code, StringComparer.Ordinal).ToList();
@@ -58,9 +66,10 @@ public sealed class SetupChecklistService(HakDbContext db, IClock clock)
             new("regime", "Chế độ kế toán đã xác minh", verified, verified ? $"{regime.Code}, phiên bản {regime.VersionCode}." : $"{regime.Code}, phiên bản {regime.VersionCode} chưa được xác minh nên chưa ghi sổ chính thức được."),
             new("accounts", "Hệ thống tài khoản", usable > 0, usable > 0 ? $"{usable} tài khoản chi tiết đang dùng." : "Chưa có tài khoản chi tiết nào. Nhập danh mục từ Excel hoặc thêm từng tài khoản."),
             new("roles", "Vai trò tài khoản bắt buộc", missing.Count == 0, missing.Count == 0 ? $"Đủ {needed.Count} vai trò."
-                : $"Còn {missing.Count}/{needed.Count} vai trò chưa ánh xạ, thuộc: {string.Join(", ", missing.Select(r => r.Module).Distinct())}. Phân hệ công ty không dùng thì có thể để sau."),
+                : $"Còn {missing.Count}/{needed.Count} vai trò chưa ánh xạ, thuộc: {string.Join(", ", missing.Select(r => r.Module).Distinct())}. Phân hệ công ty không dùng thì có thể để sau."
+                  + (stale.Count > 0 ? $" Ánh xạ vào TK đã ngừng dùng hoặc không còn là TK chi tiết: {string.Join(", ", stale.Select(m => $"{m.RoleCode} → {m.Code}"))}." : "")),
             new("stock", "Kho và phương pháp tính giá xuất kho", warehouses.Count > 0 && unpriced.Count == 0, warehouses.Count == 0 ? "Chưa có kho nào đang dùng. Công ty không có hàng tồn kho thì không cần làm mục này."
-                : unpriced.Count > 0 ? $"Kho chưa chọn phương pháp: {string.Join(", ", unpriced)}." : $"{warehouses.Count} kho đã chọn phương pháp."),
+                : unpriced.Count > 0 ? $"Kho chưa có phương pháp hiệu lực tại ngày {today.Vn()}: {string.Join(", ", unpriced)}." : $"{warehouses.Count} kho đã có phương pháp hiệu lực."),
             new("vat", "Kỳ kê khai thuế GTGT", company.VatQuarterly is not null, company.VatQuarterly switch { true => "Theo quý.", false => "Theo tháng.", null => "Chưa chọn kê khai theo tháng hay theo quý." }),
             new("closing", "Bộ quy tắc kết chuyển cuối kỳ", inForce.Count > 0, inForce.Count > 0 ? $"Đang hiệu lực: {string.Join(", ", inForce.Select(r => $"{r.Code} phiên bản {r.Version}"))}."
                 : drafts > 0 ? $"Có {drafts} bản nháp chưa kích hoạt." : "Chưa có bộ quy tắc nào đang hiệu lực."),
