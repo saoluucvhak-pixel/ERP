@@ -2,7 +2,7 @@ import { FormButtons } from './FormPrint'
 import { cappedNote } from './listpages'
 import { loadFormPrint } from './printdata'
 import { inspectionForm } from './voucherform'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, get, post, put } from './api'
 import { askForm, askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, DoneMsg } from './common'
@@ -18,6 +18,7 @@ import { SmartFilter } from './SmartFilter'
 import { useListFilter } from './serverlist'
 import { groupSelects, useGroups } from './groupdata'
 import { PurchaseRequestPanel, type RequestPrefill } from './PurchaseRequests'
+import { fillAllAccepted, inspectionPayload, keepTyped, loadError, type InspItem, type InspLoad, type InspSourceLine } from './inspection'
 
 interface QueueRow { invoiceId: string; number: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; dueDate: string | null; partnerId: string; partnerCode: string; partnerName: string
   total: string; open: string; hasReceiptLink: boolean; fromOrder: boolean; acceptanceId: string | null; settleJournalLineId?: string | null; stage: string; mismatchCount: number; matchNotes: string[] | null
@@ -77,6 +78,28 @@ export function ProcurementView() {
   const [prefill, setPrefill] = useState<RequestPrefill[] | null>(null)
   const [orderSupplier, setOrderSupplier] = useState('')
   const [inspecting, setInspecting] = useState<{ r: ReceiptRow; inspector: string; conclusion: string; accepted: Record<number, string> } | null>(null)
+  // ERP 22: dòng phiếu của biên bản đang mở tải ở đây để nút Lưu biết đã xem đủ dòng của đúng phiếu, đúng phiên bản chưa. Phản hồi của phiếu khác, lần tải cũ bị bỏ.
+  const inspReceipt = inspecting?.r.stockDocumentId ?? null
+  const [inspLoad, setInspLoad] = useState<InspLoad | null>(null)
+  const [inspTick, setInspTick] = useState(0)
+  const lastLoad = useRef<InspLoad | null>(null)
+  useEffect(() => {
+    if (!inspReceipt) { lastLoad.current = null; setInspLoad(null); return }
+    let live = true
+    setInspLoad({ state: 'loading', receiptId: inspReceipt })
+    Promise.all([get<{ rowVersion: number; lines: InspSourceLine[] }>(`/stock-documents/${inspReceipt}`), get<InspItem[]>('/items')]).then(([d, items]) => {
+      if (!live) return
+      const next: InspLoad = { state: 'ready', receiptId: inspReceipt, rowVersion: d.rowVersion, lines: d.lines.map(l => ({ lineNo: l.lineNo, itemId: l.itemId, quantity: String(l.quantity) })), items }
+      const before = lastLoad.current
+      lastLoad.current = next; setInspLoad(next)
+      setInspecting(v => v && v.r.stockDocumentId === inspReceipt ? { ...v, accepted: keepTyped(before, next, v.accepted) } : v)
+    }, e => {
+      if (!live) return
+      try { const failed = loadError(inspReceipt, e); lastLoad.current = lastLoad.current ?? failed; setInspLoad(failed) } catch { /* ngữ cảnh cũ (đổi công ty): bỏ lần tải */ }
+    })
+    return () => { live = false }
+  }, [inspReceipt, inspTick])
+  const inspCheck = inspecting ? inspectionPayload(inspLoad, inspecting.r.stockDocumentId, inspecting.accepted) : null
   const [bank, setBank] = useState('')
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
@@ -154,13 +177,22 @@ export function ProcurementView() {
             <label style={{ flex: 1 }}>Người / ban kiểm nghiệm<input value={inspecting.inspector} onChange={e => setInspecting(v => v && { ...v, inspector: e.target.value })} /></label>
             <label style={{ flex: 1 }}>Kết luận<input value={inspecting.conclusion} onChange={e => setInspecting(v => v && { ...v, conclusion: e.target.value })} /></label>
           </div>
-          <InspectionLines key={inspecting.r.stockDocumentId} receiptId={inspecting.r.stockDocumentId} accepted={inspecting.accepted} onChange={acc => setInspecting(v => v && { ...v, accepted: acc })} />
+          <InspectionLines load={inspLoad} receiptId={inspecting.r.stockDocumentId} accepted={inspecting.accepted} onChange={acc => setInspecting(v => v && { ...v, accepted: acc })}
+            onReload={() => setInspTick(t => t + 1)} onFillAll={() => { const all = fillAllAccepted(inspLoad, inspecting.r.stockDocumentId); if (all) setInspecting(v => v && { ...v, accepted: all }) }} />
+          {inspCheck && !inspCheck.ok && <p className="muted" role="status">{inspCheck.reason}</p>}
           <div className="toolbar">
-            <button className="primary" disabled={busy || !inspecting.inspector.trim()} onClick={() => run(async () => {
-              const lines = Object.entries(inspecting.accepted).filter(([, q]) => q.trim() !== '').map(([no, q]) => ({ stockLineNo: Number(no), acceptedQty: parseMoney(q) }))
-              if (lines.some(l => l.acceptedQty == null)) throw new Error('Số lượng đạt không hợp lệ.')
-              const res = await post<{ number: string }>('/cycles/procurement/inspections', { stockDocumentId: inspecting.r.stockDocumentId, inspectionDate: today(), inspector: inspecting.inspector.trim(), conclusion: inspecting.conclusion.trim() || null, lines })
-              setInfo(`Đã lập biên bản kiểm nghiệm ${res.number}.`); setInspecting(null); await load()
+            <button className="primary" disabled={busy || !inspecting.inspector.trim() || !inspCheck?.ok} onClick={() => run(async () => {
+              const check = inspectionPayload(inspLoad, inspecting.r.stockDocumentId, inspecting.accepted)
+              if (!check.ok) throw new Error(check.reason)
+              try {
+                const res = await post<{ number: string }>('/cycles/procurement/inspections', { stockDocumentId: inspecting.r.stockDocumentId, inspectionDate: today(), inspector: inspecting.inspector.trim(),
+                  conclusion: inspecting.conclusion.trim() || null, lines: check.lines, stockDocumentRowVersion: check.stockDocumentRowVersion })
+                setInfo(`Đã lập biên bản kiểm nghiệm ${res.number}.`); setInspecting(null); await load()
+              } catch (e) {
+                // Phiếu đã đổi sau khi mở biên bản: tải lại dòng phiếu (giữ số của dòng còn nguyên) rồi báo lỗi.
+                if (e instanceof ApiError && e.code === 'CONCURRENCY_CONFLICT') setInspTick(t => t + 1)
+                throw e
+              }
             })}>Lưu biên bản</button><button onClick={() => setInspecting(null)}>Đóng</button></div>
         </div>}
       </div>
@@ -299,25 +331,26 @@ export function ProcurementView() {
   )
 }
 
-/** Số lượng thực nhận đạt từng dòng phiếu nhập (mặc định đạt toàn bộ). Lấy dòng từ phiếu kho. */
-function InspectionLines({ receiptId, accepted, onChange }: { receiptId: string; accepted: Record<number, string>; onChange: (a: Record<number, string>) => void }) {
-  const [lines, setLines] = useState<{ lineNo: number; itemId: string; quantity: string }[]>([])
-  const [items, setItems] = useState<{ id: string; code: string; name: string; unit: string }[]>([])
-  useEffect(() => {
-    get<{ lines: { lineNo: number; itemId: string; quantity: string }[] }>(`/stock-documents/${receiptId}`).then(d => setLines(d.lines)).catch(() => setLines([]))
-    get<{ id: string; code: string; name: string; unit: string }[]>('/items').then(setItems).catch(() => setItems([]))
-  }, [receiptId])
-  return (
-    <table className="grid"><thead><tr><th>Vật tư</th><th className="num">Số lượng nhận</th><th className="num">Số lượng đạt</th><th className="num">Không đạt</th></tr></thead>
-      <tbody>{lines.map(l => {
-        const it = items.find(i => i.id === l.itemId)
-        const v = accepted[l.lineNo] ?? formatMoney(l.quantity)
-        const q = parseMoney(v)
-        return <tr key={l.lineNo}><td>{it ? `${it.code} – ${it.name} (${it.unit})` : l.itemId}</td><td className="num">{formatMoney(l.quantity)}</td>
-          <td><QtyInput className="num" aria-label={`Số lượng đạt dòng ${l.lineNo}`} value={v} onChange={e => onChange({ ...accepted, [l.lineNo]: e.target.value })} /></td>
+/**
+ * Số lượng đạt từng dòng phiếu nhập (ERP 22). Ô để trống là chưa kiểm nghiệm, không phải đạt toàn bộ; 0 là không đạt. Đang tải, tải lỗi thì hiện đúng tình trạng và nút Tải lại,
+ * không hiện bảng rỗng. "Điền đạt toàn bộ" chỉ điền số nhận vào các ô để người kiểm nghiệm xem rồi bấm Lưu.
+ */
+function InspectionLines({ load, receiptId, accepted, onChange, onReload, onFillAll }: { load: InspLoad | null; receiptId: string; accepted: Record<number, string>
+  onChange: (a: Record<number, string>) => void; onReload: () => void; onFillAll: () => void }) {
+  if (!load || load.receiptId !== receiptId || load.state === 'loading') return <p className="muted" role="status">Đang tải dòng phiếu nhập…</p>
+  if (load.state === 'error') return <p className="msg error" role="alert">{load.message} <button type="button" onClick={onReload}>Tải lại</button></p>
+  return <>
+    <table className="grid" aria-label="Kết quả kiểm nghiệm từng dòng"><thead><tr><th>Dòng</th><th>Vật tư</th><th className="num">Số lượng nhận</th><th className="num">Số lượng đạt</th><th className="num">Không đạt</th></tr></thead>
+      <tbody>{load.lines.map(l => {
+        const it = load.items.find(i => i.id === l.itemId)
+        const v = accepted[l.lineNo] ?? ''
+        const q = v.trim() === '' ? null : parseMoney(v)
+        return <tr key={l.lineNo}><td>{l.lineNo}</td><td>{it ? `${it.code} – ${it.name} (${it.unit})` : <span className="muted">không đọc được vật tư</span>}</td><td className="num">{formatMoney(l.quantity)}{it ? ` ${it.unit}` : ''}</td>
+          <td><QtyInput className="num" aria-label={`Số lượng đạt dòng ${l.lineNo}`} placeholder="nhập số đạt" value={v} onChange={e => onChange({ ...accepted, [l.lineNo]: e.target.value })} /></td>
           <td className="num" style={{ color: 'var(--danger)' }}>{q != null && q !== l.quantity ? formatMoney(addMoney([l.quantity, '-' + q])) : ''}</td></tr>
       })}</tbody></table>
-  )
+    <div className="toolbar"><button type="button" onClick={onFillAll}>Điền đạt toàn bộ</button><button type="button" onClick={onReload}>Tải lại dòng phiếu</button></div>
+  </>
 }
 
 function InspectionButtons({ r, bb }: { r: ReceiptRow; bb: Inspection }) {
