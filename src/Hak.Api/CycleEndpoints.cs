@@ -13,6 +13,7 @@ public sealed record ReorderOrderRequest(Guid PartnerId, IReadOnlyList<ReorderOr
 public sealed record PayrollOrdersRequest(Guid BankAccountId, IReadOnlyList<Guid> JournalLineIds, DateOnly? AsOf, IReadOnlyDictionary<Guid, decimal>? Expected = null);
 public sealed record CreatePaymentOrderRequest(Guid BankAccountId);
 public sealed record PurchaseRequestDecisionRequest(string? Note);
+public sealed record ReinspectionDecisionRequest(string? Note);
 public sealed record DeliveryInvoiceRequest(string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate);
 
 /// <summary>Bàn giao giữa các chu trình (docs/10). Hiện có: Cung ứng → Thanh toán.</summary>
@@ -60,6 +61,13 @@ public static class CycleEndpoints
             var b = await s.CancelAsync(await http.SessionAsync(), id, r.Reason);
             return Results.Ok(new { b.Id, b.Number });
         });
+        // ERP 22: hậu kiểm phiếu nhập đã ghi sổ (biên bản lúc ghi giữ nguyên; người khác duyệt; không ghi sổ).
+        api.MapGet("/procurement/reinspections", async (HttpContext http, Guid? stockDocumentId, GoodsReinspectionService s, IClock clock) => Results.Ok(await s.ListAsync(await http.SessionAsync(), clock.Today(), stockDocumentId)));
+        api.MapPost("/procurement/reinspections", async (HttpContext http, ReinspectionInput r, GoodsReinspectionService s) => { var x = await s.CreateAsync(await http.SessionAsync(), r); return Results.Ok(new { x.Id, x.Number }); });
+        api.MapPost("/procurement/reinspections/{id:guid}/approve", async (HttpContext http, Guid id, long rowVersion, ReinspectionDecisionRequest r, GoodsReinspectionService s) =>
+        { var x = await s.ApproveAsync(await http.SessionAsync(), id, r.Note, rowVersion); return Results.Ok(new { x.Id, x.Number }); });
+        api.MapPost("/procurement/reinspections/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, GoodsReinspectionService s) =>
+        { var x = await s.CancelAsync(await http.SessionAsync(), id, r.Reason, rowVersion); return Results.Ok(new { x.Id, x.Number }); });
         api.MapGet("/procurement/invoices/{id:guid}/match", async (HttpContext http, Guid id, PurchaseMatchService s) => Results.Ok(await s.MatchAsync(await http.SessionAsync(), id)));
 
         // Cung ứng: đề nghị mua vật tư, hàng hóa (không ghi Nhật ký) → duyệt → đơn mua nháp. Thao tác của người dùng gửi rowVersion của bản đang xem.

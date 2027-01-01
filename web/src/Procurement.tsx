@@ -19,6 +19,7 @@ import { useListFilter } from './serverlist'
 import { groupSelects, useGroups } from './groupdata'
 import { PurchaseRequestPanel, type RequestPrefill } from './PurchaseRequests'
 import { fillAllAccepted, inspectionPayload, keepTyped, loadError, type InspItem, type InspLoad, type InspSourceLine } from './inspection'
+import { ReinspectionsPanel } from './Reinspections'
 
 interface QueueRow { invoiceId: string; number: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; dueDate: string | null; partnerId: string; partnerCode: string; partnerName: string
   total: string; open: string; hasReceiptLink: boolean; fromOrder: boolean; acceptanceId: string | null; settleJournalLineId?: string | null; stage: string; mismatchCount: number; matchNotes: string[] | null
@@ -77,7 +78,8 @@ export function ProcurementView() {
   const [requestWaiting, setRequestWaiting] = useState(0)
   const [prefill, setPrefill] = useState<RequestPrefill[] | null>(null)
   const [orderSupplier, setOrderSupplier] = useState('')
-  const [inspecting, setInspecting] = useState<{ r: ReceiptRow; inspector: string; conclusion: string; accepted: Record<number, string> } | null>(null)
+  const [inspecting, setInspecting] = useState<{ r: ReceiptRow; inspector: string; conclusion: string; accepted: Record<number, string>; reinspect?: Inspection } | null>(null)
+  const [reinspTick, setReinspTick] = useState(0)
   // ERP 22: dòng phiếu của biên bản đang mở tải ở đây để nút Lưu biết đã xem đủ dòng của đúng phiếu, đúng phiên bản chưa. Phản hồi của phiếu khác, lần tải cũ bị bỏ.
   const inspReceipt = inspecting?.r.stockDocumentId ?? null
   const [inspLoad, setInspLoad] = useState<InspLoad | null>(null)
@@ -166,13 +168,15 @@ export function ProcurementView() {
               <td style={{ display: 'flex', gap: 4 }}>
                 {!r.inspection && <button className="primary" disabled={busy} onClick={async () => setInspecting({ r, inspector: '', conclusion: '', accepted: {} })}>Lập biên bản</button>}
                 {r.inspection && <InspectionButtons r={r} bb={r.inspection} />}
+                {r.inspection && r.status === 'Posted' && <button disabled={busy} title="Phiếu đã ghi sổ: biên bản lúc ghi giữ nguyên; lập biên bản hậu kiểm để người khác duyệt" onClick={() => setInspecting({ r, inspector: '', conclusion: '', accepted: {}, reinspect: r.inspection! })}>Hậu kiểm</button>}
                 {r.inspection && <button className="danger" disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy biên bản (để lập lại):'); if (reason) act('Đã hủy biên bản kiểm nghiệm.', () => post(`/cycles/procurement/inspections/${r.inspection!.id}/cancel`, { reason })) }}>Hủy</button>}
               </td></tr>))}
             {got.shown.length > 30 && !allGot && <tr><td colSpan={6} className="muted">Đang hiển thị 30/{got.shown.length} phiếu mới nhất. <button type="button" onClick={() => setAllGot(true)}>Xem tất cả</button></td></tr>}
             {got.shown.length === 0 && <tr><td colSpan={6} className="muted">{got.empty ?? 'Chưa có phiếu nhập kho.'}</td></tr>}</tbody>
         </table></div>
         {inspecting && <div className="panel" style={{ marginTop: 8 }}>
-          <strong>Biên bản kiểm nghiệm cho {inspecting.r.stockNumber}</strong>
+          <strong>{inspecting.reinspect ? `Biên bản hậu kiểm cho ${inspecting.r.stockNumber} (theo ${inspecting.reinspect.number})` : `Biên bản kiểm nghiệm cho ${inspecting.r.stockNumber}`}</strong>
+          {inspecting.reinspect && <p className="muted">Nhập lại lượng đạt của từng dòng. Biên bản {inspecting.reinspect.number} giữ nguyên; hậu kiểm chờ người khác duyệt và không đổi số dư kho hay công nợ.</p>}
           <div className="form-row">
             <label style={{ flex: 1 }}>Người / ban kiểm nghiệm<input value={inspecting.inspector} onChange={e => setInspecting(v => v && { ...v, inspector: e.target.value })} /></label>
             <label style={{ flex: 1 }}>Kết luận<input value={inspecting.conclusion} onChange={e => setInspecting(v => v && { ...v, conclusion: e.target.value })} /></label>
@@ -185,6 +189,11 @@ export function ProcurementView() {
               const check = inspectionPayload(inspLoad, inspecting.r.stockDocumentId, inspecting.accepted)
               if (!check.ok) throw new Error(check.reason)
               try {
+                if (inspecting.reinspect) {
+                  const res = await post<{ number: string }>('/cycles/procurement/reinspections', { inspectionId: inspecting.reinspect.id, inspectionDate: today(), inspector: inspecting.inspector.trim(),
+                    conclusion: inspecting.conclusion.trim() || null, lines: check.lines })
+                  setInfo(`Đã lập biên bản hậu kiểm ${res.number}, chờ người khác duyệt.`); setInspecting(null); setReinspTick(t => t + 1); return
+                }
                 const res = await post<{ number: string }>('/cycles/procurement/inspections', { stockDocumentId: inspecting.r.stockDocumentId, inspectionDate: today(), inspector: inspecting.inspector.trim(),
                   conclusion: inspecting.conclusion.trim() || null, lines: check.lines, stockDocumentRowVersion: check.stockDocumentRowVersion })
                 setInfo(`Đã lập biên bản kiểm nghiệm ${res.number}.`); setInspecting(null); await load()
@@ -193,7 +202,7 @@ export function ProcurementView() {
                 if (e instanceof ApiError && e.code === 'CONCURRENCY_CONFLICT') setInspTick(t => t + 1)
                 throw e
               }
-            })}>Lưu biên bản</button><button onClick={() => setInspecting(null)}>Đóng</button></div>
+            })}>{inspecting.reinspect ? 'Lưu hậu kiểm' : 'Lưu biên bản'}</button><button onClick={() => setInspecting(null)}>Đóng</button></div>
         </div>}
       </div>
 
@@ -327,6 +336,7 @@ export function ProcurementView() {
       </div>
 
       <PurchaseControlPanel />
+      <ReinspectionsPanel tick={reinspTick} />
     </>
   )
 }
