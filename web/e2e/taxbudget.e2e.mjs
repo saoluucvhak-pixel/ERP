@@ -79,7 +79,7 @@ test('Bộ phận, ngân sách, kết quả theo bộ phận: khai cây bộ ph�
   v = await one('POST', `/vouchers/${v.id}/submit?rowVersion=${v.rowVersion}`, {}); v = await two('POST', `/vouchers/${v.id}/approve?rowVersion=${v.rowVersion}`, {}); await two('POST', `/vouchers/${v.id}/post?rowVersion=${v.rowVersion}`, {})
 
   await page.getByRole('button', { name: 'Thực hiện so với ngân sách' }).click()
-  await page.getByLabel('Năm', { exact: true }).selectOption({ label: 'Năm 2026' })
+  await page.locator('select', { has: page.locator('option', { hasText: 'Năm 2026' }) }).first().selectOption({ label: 'Năm 2026' })
   await page.getByLabel('Lũy kế đến kỳ').selectOption('12')
   await page.getByRole('button', { name: 'So sánh' }).click()
   const row = page.getByLabel('Thực hiện so với ngân sách').locator('tbody tr').first()
@@ -200,7 +200,7 @@ test('GTGT: xem trước có bảng phân bổ, đánh dấu thuế đầu vào 
   await page.getByText(/Đã tạo chứng từ nháp/).waitFor()
 
   await goScreen(page, 'tax', undefined, { tab: 'cit' })
-  await page.getByLabel('Năm', { exact: true }).first().selectOption('2026')   // khoản phạt ghi năm 2026; màn chọn sẵn năm nay
+  await page.locator('select', { has: page.locator('option', { hasText: /^2026$/ }) }).first().selectOption('2026')   // khoản phạt ghi năm 2026; màn chọn sẵn năm nay
   const panel = page.getByLabel('Gợi ý điều chỉnh B4')
   await panel.getByText('Chưa khai ngưỡng thanh toán không dùng tiền mặt').waitFor()
   await panel.getByRole('button', { name: 'Khai ngưỡng…' }).click()
