@@ -26,7 +26,7 @@ interface PlanRow {
   excludedForeign: string; ownRateAllowed: boolean; provisionAllowed: boolean; unresolved: boolean
   keptBook: string; keptSince: string | null; keptReason: string | null; keptIssue: KeptIssue; keptOptions: KeptOption[] | null
 }
-interface Plan { neededRates: string[]; missingRates: string[]; rows: PlanRow[]; gains: string; losses: string; fingerprint: string; revaluationAccount: string | null; direct: boolean }
+interface Plan { neededRates: string[]; missingRates: string[]; rows: PlanRow[]; gains: string; losses: string; fingerprint: string; revaluationAccount: string | null; direct: boolean; rateConflict: string | null }
 interface RateInput { debit: string; credit: string; same: boolean }
 interface OwnRate { rate: string; source: string }
 const NO_RATE: RateInput = { debit: '', credit: '', same: true }
@@ -211,12 +211,13 @@ export function FxView() {
             <td className="num">{r.rate == null ? '' : formatMoney(r.rate)}</td><td className="num">{r.target == null ? '' : formatMoney(r.target)}</td>
             <td className="num">{r.adjustment == null ? '' : formatMoney(r.adjustment)}</td></tr>)}</tbody>
         </table></div>}
+        {plan?.rateConflict && <div className="msg error" role="alert">{plan.rateConflict}</div>}
         {undecided.length > 0 && <div className="msg error">Còn {undecided.length} khoản nợ đã dự phòng chưa biết phần giữ nguyên; chọn ở mục Nợ phải thu đã trích lập dự phòng rồi xem trước.</div>}
         {unresolved.length > 0 && <div className="msg error"><b>Chưa hoàn tất được: có khoản không ghi được chênh lệch.</b> Ghi lý do để lưu là ngoại lệ rồi xem trước lại, hoặc xử lý bằng chứng từ riêng.
           <ul>{unresolved.map(r => <li key={r.journalLineId}>{r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}, đang ghi {formatMoney(r.bookBalance)}, giá trị mới {formatMoney(r.target ?? '0')} <button onClick={async () => { const reason = await askText('Lý do ghi nhận là ngoại lệ:'); if (reason) setKept(r.journalLineId!, { reason }) }}>Ghi lý do</button></li>)}</ul></div>}
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <button disabled={busy || !scopeReady} onClick={preview}>Xem trước đánh giá lại</button>
-          <button className="primary" disabled={busy || !ready || !planReady || !sourceText.trim() || unexplained || unresolved.length > 0 || undecided.length > 0} onClick={revalue} title={!planReady ? 'Xem trước rồi mới ghi sổ' : unexplained ? 'Ghi lý do cho từng khoản không đánh giá lại và nguồn của từng tỷ giá riêng' : ''}>Đánh giá lại và ghi sổ</button>
+          <button className="primary" disabled={busy || !ready || !planReady || !sourceText.trim() || unexplained || unresolved.length > 0 || undecided.length > 0 || !!plan?.rateConflict} onClick={revalue} title={!planReady ? 'Xem trước rồi mới ghi sổ' : unexplained ? 'Ghi lý do cho từng khoản không đánh giá lại và nguồn của từng tỷ giá riêng' : ''}>Đánh giá lại và ghi sổ</button>
         </div>
       </section>
 
