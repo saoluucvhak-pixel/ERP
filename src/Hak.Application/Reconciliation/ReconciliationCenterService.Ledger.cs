@@ -22,34 +22,112 @@ public sealed partial class ReconciliationCenterService
                 sheet.Add(ReconcileStatus.Difference, "Tổng Nợ và tổng Có", $"Số {name}", s.To, debit, credit, "Bảng cân đối phát sinh không cân. Xem các chứng từ lệch bên dưới; nếu không có dòng nào thì báo quản trị kiểm tra cơ sở dữ liệu.", new("tb"));
         sheet.Notes.Add($"Phát sinh trong kỳ: Nợ {tb.TotalPeriodDebit.Vn()}, Có {tb.TotalPeriodCredit.Vn()}.");
 
-        // Từng chứng từ trong khoảng ngày: chứng từ gốc đã ghi sổ phải có bút toán, và bút toán phải cân và bằng chứng từ.
-        var vouchers = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == s.Company && v.PostingDate >= s.From && v.PostingDate <= s.To
-                && (v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved || v.Status == VoucherStatus.Posted || v.Status == VoucherStatus.Reversed))
-            .Select(v => new { v.Id, v.Number, v.PostingDate, v.Status, v.Description }).ToListAsync();
-        var inScope = db.Vouchers.Where(v => v.CompanyId == s.Company && v.PostingDate >= s.From && v.PostingDate <= s.To);
-        var source = (await (from l in db.VoucherLines join v in inScope on l.VoucherId equals v.Id group l by new { l.VoucherId, l.Side } into g select new { g.Key.VoucherId, g.Key.Side, T = g.Sum(x => x.Amount) }).ToListAsync())
-            .ToDictionary(x => (x.VoucherId, x.Side), x => x.T);
-        var booked = (await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in inScope on e.VoucherId equals v.Id
-                             group l by new { e.VoucherId, l.Side } into g select new { g.Key.VoucherId, g.Key.Side, T = g.Sum(x => x.Amount) }).ToListAsync()).ToDictionary(x => (x.VoucherId, x.Side), x => x.T);
-        foreach (var v in vouchers)
-        {
-            var (vd, vc) = (source.GetValueOrDefault((v.Id, Side.Debit)), source.GetValueOrDefault((v.Id, Side.Credit)));
-            if (v.Status is VoucherStatus.Submitted or VoucherStatus.Approved)
-            {
-                sheet.Add(ReconcileStatus.CarryOver, "Chứng từ và sổ cái", v.Number, v.PostingDate, vd, 0, v.Status == VoucherStatus.Approved ? "Đã duyệt nhưng chưa ghi sổ." : "Đã gửi duyệt, chưa duyệt và chưa ghi sổ.", ReconcileTarget.Voucher(v.Id));
-                continue;
-            }
-            if (!booked.TryGetValue((v.Id, Side.Debit), out var bd) & !booked.TryGetValue((v.Id, Side.Credit), out var bc))
-                sheet.Add(ReconcileStatus.Difference, "Chứng từ và sổ cái", v.Number, v.PostingDate, vd, 0, "Chứng từ ở trạng thái đã ghi sổ nhưng sổ cái không có bút toán.", ReconcileTarget.Voucher(v.Id));
-            else if (bd != bc) sheet.Add(ReconcileStatus.Difference, "Nợ và Có của bút toán", v.Number, v.PostingDate, bd, bc, "Bút toán không cân.", ReconcileTarget.Voucher(v.Id));
-            else if (bd != vd || bc != vc) sheet.Add(ReconcileStatus.Difference, "Chứng từ và sổ cái", v.Number, v.PostingDate, vd, bd, "Số tiền trên chứng từ khác số đã ghi sổ.", ReconcileTarget.Voucher(v.Id));
-        }
+        await VouchersAgainstJournalAsync(s, sheet);
 
         var bare = await (from l in db.JournalLines join a in db.Accounts on l.AccountId equals a.Id join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
                           where l.CompanyId == s.Company && l.PostingDate <= s.To && l.PartnerId == null && a.RequiresPartner && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null
                           select new { v.Id, v.Number, l.PostingDate, a.Code, l.Side, l.Amount }).AsNoTracking().ToListAsync();
         foreach (var l in bare)
             sheet.Add(ReconcileStatus.Warning, "Dòng thiếu đối tượng", $"{l.Number}, TK {l.Code}", l.PostingDate, (int)l.Side * l.Amount, null, $"TK {l.Code} bắt buộc có đối tượng nhưng dòng này để trống nên không vào sổ chi tiết của ai. Đảo chứng từ rồi lập lại có đối tượng.", ReconcileTarget.Voucher(l.Id));
+    }
+
+    /// <summary>
+    /// Từng chứng từ trong khoảng ngày so hai chiều với bút toán của nó theo khóa tài khoản, đối tượng, bên Nợ/Có, trung tâm chi phí và hợp đồng bán (không theo vị trí dòng):
+    /// dòng có ở chứng từ mà sổ thiếu, dòng sổ có mà chứng từ không có, sai số tiền, sai đối tượng; nguyên tệ so riêng theo đơn vị nguyên tệ; ngày ghi sổ và số lần ghi sổ kiểm riêng.
+    /// Một chứng từ lệch là một sự cố: số tiền của sự cố là mức lệch lớn nhất của một bên (đổi tài khoản 25 triệu là 25 triệu, không phải 50), chênh ròng là chênh của bên lệch nhiều hơn.
+    /// Chỉ đọc; không tạo bút toán cân chênh.
+    /// </summary>
+    private async Task VouchersAgainstJournalAsync(Scope s, Sheet sheet)
+    {
+        var vouchers = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == s.Company && v.PostingDate >= s.From && v.PostingDate <= s.To && v.Status != VoucherStatus.Draft)
+            .Select(v => new { v.Id, v.Number, v.PostingDate, v.Status }).ToListAsync();
+        var inScope = db.Vouchers.Where(v => v.CompanyId == s.Company && v.PostingDate >= s.From && v.PostingDate <= s.To);
+        var source = await (from l in db.VoucherLines join v in inScope on l.VoucherId equals v.Id
+                            group l by new { l.VoucherId, l.AccountId, l.PartnerId, l.Side, l.CostCenterId, l.SalesContractId, l.ForeignCurrency } into g
+                            select new { g.Key.VoucherId, g.Key.AccountId, g.Key.PartnerId, g.Key.Side, g.Key.CostCenterId, g.Key.SalesContractId, g.Key.ForeignCurrency,
+                                T = g.Sum(x => x.Amount), F = g.Sum(x => x.ForeignAmount ?? 0) }).AsNoTracking().ToListAsync();
+        var entries = await (from e in db.JournalEntries join v in inScope on e.VoucherId equals v.Id select new { e.Id, e.VoucherId, e.PostingDate }).AsNoTracking().ToListAsync();
+        var booked = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in inScope on e.VoucherId equals v.Id
+                            group l by new { e.VoucherId, l.AccountId, l.PartnerId, l.Side, l.CostCenterId, l.SalesContractId, l.ForeignCurrency } into g
+                            select new { g.Key.VoucherId, g.Key.AccountId, g.Key.PartnerId, g.Key.Side, g.Key.CostCenterId, g.Key.SalesContractId, g.Key.ForeignCurrency,
+                                T = g.Sum(x => x.Amount), F = g.Sum(x => x.ForeignAmount ?? 0) }).AsNoTracking().ToListAsync();
+        var accountIds = source.Select(x => x.AccountId).Concat(booked.Select(x => x.AccountId)).Distinct().ToList();
+        var codes = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Code);
+        var partnerIds = source.Select(x => x.PartnerId).Concat(booked.Select(x => x.PartnerId)).Where(p => p != null).Select(p => p!.Value).Distinct().ToList();
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Code);
+        var srcBy = source.ToLookup(x => x.VoucherId);
+        var bookBy = booked.ToLookup(x => x.VoucherId);
+        var entryBy = entries.ToLookup(x => x.VoucherId);
+        static string SideName(Side side) => side == Side.Debit ? "Nợ" : "Có";
+
+        foreach (var v in vouchers)
+        {
+            var src = srcBy[v.Id].ToList();
+            var bk = bookBy[v.Id].ToList();
+            var (vd, vc) = (src.Where(x => x.Side == Side.Debit).Sum(x => x.T), src.Where(x => x.Side == Side.Credit).Sum(x => x.T));
+            var (bd, bc) = (bk.Where(x => x.Side == Side.Debit).Sum(x => x.T), bk.Where(x => x.Side == Side.Credit).Sum(x => x.T));
+            var own = entryBy[v.Id].ToList();
+            if (v.Status is VoucherStatus.Submitted or VoucherStatus.Approved or VoucherStatus.Cancelled)
+            {
+                if (own.Count > 0)
+                    sheet.Add(ReconcileStatus.Difference, "Bút toán của chứng từ chưa ghi sổ", v.Number, v.PostingDate, 0, bd,
+                        $"Sổ cái có bút toán nhưng chứng từ đang ở trạng thái {(v.Status == VoucherStatus.Cancelled ? "đã hủy" : "chưa ghi sổ")}: báo quản trị kiểm tra cơ sở dữ liệu.", ReconcileTarget.Voucher(v.Id), difference: -bd);
+                else if (v.Status != VoucherStatus.Cancelled)
+                    sheet.Add(ReconcileStatus.CarryOver, "Chứng từ và sổ cái", v.Number, v.PostingDate, vd, 0, v.Status == VoucherStatus.Approved ? "Đã duyệt nhưng chưa ghi sổ." : "Đã gửi duyệt, chưa duyệt và chưa ghi sổ.", ReconcileTarget.Voucher(v.Id));
+                continue;
+            }
+            if (own.Count == 0)
+            {
+                sheet.Add(ReconcileStatus.Difference, "Chứng từ và sổ cái", v.Number, v.PostingDate, vd, 0, "Chứng từ ở trạng thái đã ghi sổ nhưng sổ cái không có bút toán.", ReconcileTarget.Voucher(v.Id));
+                continue;
+            }
+            var key = v.Id.ToString();
+            var totals = $"Chứng từ Nợ {vd.Vn()}, Có {vc.Vn()}; sổ cái Nợ {bd.Vn()}, Có {bc.Vn()}; chênh bên Nợ {(vd - bd).Vn()}, bên Có {(vc - bc).Vn()}.";
+            if (own.Count > 1)
+                sheet.Add(ReconcileStatus.Difference, "Chứng từ ghi sổ nhiều lần", v.Number, v.PostingDate, 1, own.Count, $"Một chứng từ có {own.Count} bút toán trên sổ cái. {totals}", ReconcileTarget.Voucher(v.Id), unit: "bút toán");
+            foreach (var e in own.Where(e => e.PostingDate != v.PostingDate))
+                sheet.Add(ReconcileStatus.Difference, "Ngày ghi sổ", v.Number, v.PostingDate, null, null, $"Chứng từ ngày {v.PostingDate.Vn()} nhưng bút toán ghi ngày {e.PostingDate.Vn()}.", ReconcileTarget.Voucher(v.Id));
+            if (bd != bc)
+                sheet.Lines.Add(new(ReconcileStatus.Difference, "Nợ và Có của bút toán", v.Number, v.PostingDate, bd, bc, bd - bc, null, $"Bút toán không cân. {totals}", ReconcileTarget.Voucher(v.Id), key));
+
+            // Tiền hạch toán theo khóa dòng (không gồm nguyên tệ): thiếu, thừa hoặc sai số tiền.
+            var moneyKeys = src.Select(x => (x.AccountId, x.PartnerId, x.Side, x.CostCenterId, x.SalesContractId))
+                .Concat(bk.Select(x => (x.AccountId, x.PartnerId, x.Side, x.CostCenterId, x.SalesContractId))).Distinct()
+                .OrderBy(k => k.Side).ThenBy(k => codes.GetValueOrDefault(k.AccountId, ""), StringComparer.Ordinal).ToList();
+            var side = new Dictionary<Side, (decimal Plus, decimal Minus)> { [Side.Debit] = (0, 0), [Side.Credit] = (0, 0) };
+            foreach (var k in moneyKeys)
+            {
+                bool Match(Guid a, Guid? p, Side sd, Guid? cc, Guid? sc) => a == k.AccountId && p == k.PartnerId && sd == k.Side && cc == k.CostCenterId && sc == k.SalesContractId;
+                var left = src.Where(x => Match(x.AccountId, x.PartnerId, x.Side, x.CostCenterId, x.SalesContractId)).Sum(x => x.T);
+                var right = bk.Where(x => Match(x.AccountId, x.PartnerId, x.Side, x.CostCenterId, x.SalesContractId)).Sum(x => x.T);
+                if (left == right) continue;
+                var diff = left - right;
+                var (plus, minus) = side[k.Side];
+                side[k.Side] = diff > 0 ? (plus + diff, minus) : (plus, minus - diff);
+                var who = k.PartnerId is { } pid ? $", {partners.GetValueOrDefault(pid, "?")}" : "";
+                var why = right == 0 ? "Chứng từ có dòng này nhưng sổ cái không có." : left == 0 ? "Sổ cái có dòng này nhưng chứng từ không có." : "Số tiền trên chứng từ khác số đã ghi sổ.";
+                sheet.Lines.Add(new(ReconcileStatus.Difference, $"Chứng từ và sổ cái, bên {SideName(k.Side)}", $"{v.Number}, TK {codes.GetValueOrDefault(k.AccountId, "?")}{who}", v.PostingDate, left, right, diff, null,
+                    $"{why} {totals}", ReconcileTarget.Voucher(v.Id), key));
+            }
+            // Số của sự cố: bên lệch nhiều nhất; lệch cùng bên giữa hai tài khoản (đổi tài khoản, đổi đối tượng) là một lần, không cộng hai lần.
+            var worst = side.Select(x => (Amount: Math.Max(x.Value.Plus, x.Value.Minus), Net: x.Value.Plus - x.Value.Minus)).ToList();
+            var amount = worst.Max(x => x.Amount);
+            var netSide = worst.OrderByDescending(x => Math.Abs(x.Net)).First().Net;
+            if (amount != 0 || bd != bc) sheet.Incidents[key] = (Math.Max(amount, Math.Abs(bd - bc)), amount != 0 ? netSide : bd - bc);
+
+            // Nguyên tệ: so theo khóa dòng và loại tiền, đơn vị là mã nguyên tệ, không cộng vào tiền hạch toán.
+            var fxKeys = src.Where(x => x.ForeignCurrency != null).Select(x => (x.AccountId, x.PartnerId, x.Side, x.ForeignCurrency))
+                .Concat(bk.Where(x => x.ForeignCurrency != null).Select(x => (x.AccountId, x.PartnerId, x.Side, x.ForeignCurrency))).Distinct().ToList();
+            foreach (var k in fxKeys)
+            {
+                var left = src.Where(x => x.AccountId == k.AccountId && x.PartnerId == k.PartnerId && x.Side == k.Side && x.ForeignCurrency == k.ForeignCurrency).Sum(x => x.F);
+                var right = bk.Where(x => x.AccountId == k.AccountId && x.PartnerId == k.PartnerId && x.Side == k.Side && x.ForeignCurrency == k.ForeignCurrency).Sum(x => x.F);
+                if (left == right) continue;
+                var who = k.PartnerId is { } pid ? $", {partners.GetValueOrDefault(pid, "?")}" : "";
+                sheet.Lines.Add(new(ReconcileStatus.Difference, $"Nguyên tệ trên chứng từ và sổ cái, bên {SideName(k.Side)}", $"{v.Number}, TK {codes.GetValueOrDefault(k.AccountId, "?")}{who}", v.PostingDate, left, right, left - right, k.ForeignCurrency,
+                    $"Số nguyên tệ {k.ForeignCurrency} trên chứng từ khác số đã ghi sổ.", ReconcileTarget.Voucher(v.Id), key));
+            }
+        }
     }
 
     /// <summary>
@@ -124,12 +202,36 @@ public sealed partial class ReconciliationCenterService
     private async Task SubledgerAsync(Scope s, Sheet sheet)
     {
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == s.Company && a.OpenItemNature != OpenItemNature.None).ToListAsync();
-        if (accounts.Count == 0) { sheet.Notes.Add("Công ty chưa có tài khoản nào theo dõi công nợ theo khoản."); return; }
+        if (accounts.Count == 0)
+        {
+            // Phân biệt không áp dụng (sổ không có đối tượng nào) với chưa cấu hình (có số dư theo đối tượng mà chưa khai tài khoản theo dõi theo khoản): chưa cấu hình không phải Khớp.
+            var withPartner = await (from l in db.JournalLines join a in db.Accounts on l.AccountId equals a.Id
+                                     where l.CompanyId == s.Company && l.PartnerId != null && l.PostingDate <= s.To
+                                     group l by new { a.Id, a.Code } into g select new { g.Key.Id, g.Key.Code, Lines = g.Count() }).AsNoTracking().ToListAsync();
+            if (withPartner.Count == 0) { sheet.Notes.Add("Không áp dụng: sổ cái chưa có dòng nào ghi đối tượng và công ty chưa có tài khoản nào theo dõi công nợ theo khoản."); return; }
+            sheet.Add(ReconcileStatus.Warning, "Chưa cấu hình", "Tài khoản theo dõi công nợ theo khoản", s.To, null, null,
+                $"Chưa khai tài khoản nào theo dõi công nợ theo khoản (phải thu, phải trả) nên chưa so được sổ chi tiết với sổ cái; sổ cái có {withPartner.Sum(x => x.Lines)} dòng ghi đối tượng trên "
+                + $"TK {string.Join(", ", withPartner.Select(x => x.Code).Order(StringComparer.Ordinal).Take(10))}{(withPartner.Count > 10 ? "…" : "")}. Khai tính chất công nợ của tài khoản ở Thiết lập rồi đối chiếu lại.",
+                new("accounts"));
+            return;
+        }
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == s.Company).ToDictionaryAsync(p => p.Id, p => $"{p.Code} {p.Name}");
         string Who(Guid? id) => id is { } p ? partners.GetValueOrDefault(p, "?") : "không có đối tượng";
         foreach (var r in (await settlement.ReconcileAsync(s.Ctx, s.To)).Rows)
-            sheet.Add(ReconcileStatus.Difference, "Sổ chi tiết và sổ cái", $"TK {r.AccountCode}, {Who(r.PartnerId)}", s.To, r.SubledgerBalance, r.LedgerBalance, r.Issue ?? "Tổng các khoản còn mở khác số dư tài khoản của đối tượng.",
-                r.PartnerId is null ? ReconcileTarget.Ledger(r.AccountId) : new("arap", accounts.First(a => a.Id == r.AccountId).OpenItemNature == OpenItemNature.Receivable ? "Sales" : "Purchase"));
+        {
+            var nature = accounts.First(a => a.Id == r.AccountId).OpenItemNature;
+            var arap = new ReconcileTarget("arap", nature == OpenItemNature.Receivable ? "Sales" : "Purchase", AccountId: r.AccountId, PartnerId: r.PartnerId);
+            if (r.Overallocated != 0)
+            {
+                // Phân bổ vượt không làm lệch số dư (hai dòng cùng giảm) nên không trùng với dòng chênh số dư: số tiền là phần vượt, giữ số của dòng và số đã phân bổ.
+                sheet.Add(ReconcileStatus.Difference, "Phân bổ công nợ", $"TK {r.AccountCode}, {Who(r.PartnerId)}", s.To, r.LineAmount, r.Allocated,
+                    $"{r.Issue} Dòng {r.LineAmount.Vn()} đã phân bổ {r.Allocated.Vn()}, phân bổ vượt {r.Overallocated.Vn()}: hủy phân bổ sai ở màn Công nợ.", r.VoucherId is { } vid ? ReconcileTarget.Voucher(vid) : arap, difference: r.Overallocated);
+                continue;
+            }
+            sheet.Add(ReconcileStatus.Difference, "Sổ chi tiết và sổ cái", $"TK {r.AccountCode}, {Who(r.PartnerId)}", s.To, r.SubledgerBalance, r.LedgerBalance,
+                (r.Issue ?? "Tổng các khoản còn mở khác số dư tài khoản của đối tượng.") + $" Khoản mở: Nợ {r.SubledgerDebit.Vn()}, Có {r.SubledgerCredit.Vn()}; sổ cái dư {(r.LedgerBalance >= 0 ? "Nợ" : "Có")} {Math.Abs(r.LedgerBalance).Vn()}.",
+                r.PartnerId is null ? ReconcileTarget.Ledger(r.AccountId) : arap);
+        }
 
         var ids = accounts.Select(a => a.Id).ToList();
         var sums = (await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == s.Company && ids.Contains(l.AccountId) && l.PartnerId != null && l.PostingDate <= s.To)
