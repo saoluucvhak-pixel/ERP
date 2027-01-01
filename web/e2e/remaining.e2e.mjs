@@ -1,7 +1,7 @@
 // Phần còn lại của V13: mật khẩu lần đầu; hóa đơn bán ngoại tệ ở hàng chờ thu và kế hoạch tiền; nhãn báo cáo theo ngày; in trọn bộ báo cáo.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WEB, browser, call, ctx, goScreen, isoToday, newPartner, open, opened, labelled, postedInvoice, postedJournal, visible } from './lib.mjs'
+import { WEB, browser, call, ctx, goScreen, isoToday, newPartner, open, opened, labelled, pastDate, postedInvoice, postedJournal, visible } from './lib.mjs'
 
 /** Thay window.print: giữ lại nội dung trang in thay vì mở hộp thoại của trình duyệt. */
 const capturePrint = page => page.evaluate(() => { window.printed = null; window.print = () => { window.printed = document.querySelector('.print-sheet').innerText } })
@@ -26,7 +26,7 @@ test('Người mới đăng nhập phải đổi mật khẩu quản trị giao 
 })
 
 test('Hóa đơn bán USD: hàng chờ thu hiện nguyên tệ và phần thuế, sang đúng màn thu, vào kế hoạch tiền; thông báo nợ không quy USD ra đồng', async () => {
-  const kh = await newPartner('Customer'), old = `${Number(isoToday().slice(0, 4))}-01-15`
+  const kh = await newPartner('Customer'), old = pastDate('01-15')
   const base = { kind: 'Sales', partnerId: kh.id, invoiceSeries: 'E2E', invoiceDate: isoToday(), postingDate: isoToday(), currency: 'USD', exchangeRate: '25000', description: 'Bán USD', lines: [{ quantity: '1', unitPrice: '100', accountId: ctx.A('REV'), vatRate: '10' }] }
   await postedInvoice({ ...base, invoiceNo: `S${kh.code}`, dueDate: isoToday() })
   const page = await open('ketoan')

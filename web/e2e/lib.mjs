@@ -106,6 +106,8 @@ export async function openTab(page, name) {
   await page.locator(`.module-tabs [popovertarget="${id}"]`).click(); await item.click()
 }
 export const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+// Ngày tháng mmdd đã qua: năm nay nếu trước hôm nay, không thì năm trước (đầu năm, ví dụ 01/01, thì 15/01 năm nay chưa tới).
+export const pastDate = mmdd => { const t = isoToday(), d = `${t.slice(0, 4)}-${mmdd}`; return d < t ? d : `${Number(t.slice(0, 4)) - 1}-${mmdd}` }
 /** Gửi duyệt → duyệt → ghi sổ một chứng từ đã lập, đúng phiên bản dòng ở từng bước. */
 export async function postVoucher(id) {
   const chief = await ctx.login('ktt')
