@@ -33,6 +33,27 @@ test('FX-A, FX-B: tỷ giá riêng của ngân hàng và phần nợ đã dự p
   if (await post.isDisabled()) { await panel.getByRole('button', { name: 'Xem trước đánh giá lại' }).click(); await row.waitFor() }     // nguồn tỷ giá đổi thì xem lại
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent === 'Đánh giá lại và ghi sổ' && !b.disabled))
   await shot(panel, 'danh-gia-lai')
+
+  // ERP 27: ghi sổ xong, phần đã dự phòng tự mang sang; xem trước lại không sinh thêm chênh lệch dù không chọn lại.
+  await post.click()
+  await visible(page, 'text=Đã đánh giá lại số dư ngoại tệ')
+  await visible(page, 'text=/đang giữ nguyên 4\\.000 USD = 100\\.000\\.000/')
+  await panel.getByRole('button', { name: 'Xem trước đánh giá lại' }).click()
+  await row.waitFor()
+  assert.match(await row.textContent(), /251\.800\.000.*25\.300.*251\.800\.000(?!.*1\.)/)
+  // Đổi phần giữ nguyên theo quyết định mới: còn 2.000 USD = 50.000.000, 8.000 USD theo 25.300.
+  await debts.getByRole('button', { name: 'Đổi phần giữ nguyên' }).click()
+  await debts.getByLabel(/Phần giữ nguyên mới/).fill('2000')
+  await debts.getByLabel(/Quyết định, căn cứ/).fill('Quyết định 02')
+  await panel.getByRole('button', { name: 'Xem trước đánh giá lại' }).click()
+  await row.waitFor()
+  assert.match(await row.textContent(), /252\.400\.000.*600\.000/)
+  await shot(panel, 'doi-phan-giu-nguyen')
+  await debts.getByRole('button', { name: 'Bỏ', exact: true }).click()
+  await page.locator('section.panel', { hasText: 'Các lần đánh giá lại' }).getByRole('button', { name: 'Hủy' }).click()
+  const ask = page.getByRole('dialog')
+  await ask.getByRole('textbox').fill('Trả sổ về như trước ca thử'); await ask.getByRole('textbox').press('Enter')
+  await visible(page, 'text=Đã hủy lần đánh giá lại.')
 })
 
 test('KC-A: mẫu 413 điền sẵn hai tài khoản đích; lưu quy tắc thì hiện chiều lỗ', async () => {

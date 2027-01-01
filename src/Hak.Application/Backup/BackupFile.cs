@@ -6,9 +6,10 @@ using Hak.Domain.Common;
 
 namespace Hak.Application.Backup;
 
-/// <summary>Clear-text header of a backup file. Authenticated: its hash is part of every chunk's associated data.</summary>
+/// <summary>Clear-text header of a backup file. Authenticated: its hash is part of every chunk's associated data.
+/// BackupId, Origin (manual | scheduled), InstallationId (ERP 24) do hệ thống đặt; bản cũ không có (null). Thuật toán mã hóa không đổi.</summary>
 public sealed record BackupHeader(int Version, DateTime CreatedAt, string SourceProvider, string Kdf, int Iterations, string SaltBase64, string NoncePrefixBase64,
-    int ChunkSize, long PlaintextLength, string PlaintextSha256, string Note);
+    int ChunkSize, long PlaintextLength, string PlaintextSha256, string Note, string? BackupId = null, string? Origin = null, string? InstallationId = null);
 
 /// <summary>
 /// Encrypted backup container (docs/02 — sao lưu): magic "HAKBACKUP1\n", header length + JSON header, then chunks
@@ -24,7 +25,7 @@ public static class BackupFile
     private const int TagSize = 16;
 
     public static BackupHeader Encrypt(Stream plaintext, Stream output, string passphrase, string sourceProvider, string note, DateTime createdAt,
-        int iterations = DefaultIterations, int chunkSize = DefaultChunkSize)
+        int iterations = DefaultIterations, int chunkSize = DefaultChunkSize, string? backupId = null, string? origin = null, string? installationId = null)
     {
         // First pass: length + hash, so they can be authenticated in the header.
         var start = plaintext.Position;
@@ -35,7 +36,7 @@ public static class BackupFile
         var salt = RandomNumberGenerator.GetBytes(16);
         var prefix = RandomNumberGenerator.GetBytes(8);
         var header = new BackupHeader(1, createdAt, sourceProvider, "PBKDF2-SHA256", iterations, Convert.ToBase64String(salt), Convert.ToBase64String(prefix),
-            chunkSize, length, Convert.ToHexStringLower(sha), note);
+            chunkSize, length, Convert.ToHexStringLower(sha), note, backupId, origin, installationId);
         var headerBytes = JsonSerializer.SerializeToUtf8Bytes(header);
         output.Write(Magic);
         Span<byte> len = stackalloc byte[4];

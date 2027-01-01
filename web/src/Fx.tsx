@@ -10,8 +10,10 @@ import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { useFresh, useResetOnChange } from './fresh'
 import { QtyInput } from './QtyInput'
+import { MoneyInput } from './MoneyInput'
 import { FxQuotesPanel } from './FxQuotes'
 import { useDraftGuard } from './unsaved'
+import { ALLOCATION_VI, exclusionsOf, type Kept, type KeptIssue, type KeptOption } from './fxkept'
 
 interface BalanceRow {
   accountId: string; accountCode: string; partnerId: string | null; partnerCode: string | null; currency: string
@@ -22,12 +24,11 @@ interface PlanRow {
   dueDate: string | null; currency: string; side: 'Debit' | 'Credit'; foreignBalance: string; bookBalance: string; bookRate: string | null; rate: string | null; target: string | null
   adjustment: string | null; isAdvance: boolean; excluded: boolean; note: string | null
   excludedForeign: string; ownRateAllowed: boolean; provisionAllowed: boolean; unresolved: boolean
+  keptBook: string; keptSince: string | null; keptReason: string | null; keptIssue: KeptIssue; keptOptions: KeptOption[] | null
 }
 interface Plan { neededRates: string[]; missingRates: string[]; rows: PlanRow[]; gains: string; losses: string; fingerprint: string; revaluationAccount: string | null; direct: boolean }
 interface RateInput { debit: string; credit: string; same: boolean }
 interface OwnRate { rate: string; source: string }
-/** Khoản không đánh giá lại. amount có giá trị = chỉ phần nguyên tệ đó (nợ phải thu đã trích lập dự phòng). */
-interface Kept { reason: string; amount?: string }
 const NO_RATE: RateInput = { debit: '', credit: '', same: true }
 interface Picked { rate: string; date: string; source: string }
 /** Tỷ giá điền sẵn từ bảng tỷ giá (chị duyệt 28/12/2026): số dư Nợ lấy tỷ giá mua, số dư Có lấy tỷ giá bán của ngân hàng mặc định; tiền gửi lấy tỷ giá mua của ngân hàng mở tài khoản. */
@@ -52,7 +53,7 @@ export function FxView() {
   const [ownRates, setOwnRates] = useState<Record<string, OwnRate>>({})   // tài khoản|loại tiền → tỷ giá của ngân hàng mở tài khoản
   // Số gợi ý không nằm trong rates: chỉ ô người dùng đã sửa mới là phần nhập, nên mở màn hình rồi rời đi không bị hỏi lưu.
   const [suggest, setSuggest] = useState<Suggest | null>(null)
-  const { value: plan, ready: planReady, load: fetchPlan, clear: clearPlan } = useFresh<Plan>(JSON.stringify([asOf, rates, ownRates, suggest, Object.entries(excluded).map(([id, x]) => [id, x.amount]).sort(), Object.keys(refunds).sort()]))
+  const { value: plan, ready: planReady, load: fetchPlan, clear: clearPlan } = useFresh<Plan>(JSON.stringify([asOf, rates, ownRates, suggest, Object.entries(excluded).map(([id, x]) => [id, x.amount, x.change, x.allocation, x.keptBook]).sort(), Object.keys(refunds).sort()]))
   const [, markRates] = useDraftGuard([rates, ownRates, excluded, refunds, source])
   const load = useCallback(() => run(async () => {
     await fetchRows(() => get<BalanceRow[]>(`/fx/balances?asOf=${asOf}`))
@@ -82,6 +83,8 @@ export function FxView() {
   // Loại tiền mà mọi số dư đều đã có tỷ giá riêng thì không cần tỷ giá chung.
   const currencies = (scope?.neededRates ?? []).filter(c => (scope?.rows ?? []).some(r => r.currency === c && r.foreignBalance !== '0' && !hasOwn(r)))
   const provisions = (scope?.rows ?? []).filter(r => r.provisionAllowed && r.journalLineId && r.foreignBalance !== '0')
+  const held = provisions.filter(r => r.excludedForeign !== '0' || r.keptIssue !== 'None' || r.keptOptions)   // phần giữ nguyên từ lần chạy trước, tự mang sang
+  const fresh = provisions.filter(r => !held.includes(r))
   const advances = (scope?.rows ?? []).filter(r => r.isAdvance && r.journalLineId)
   const lastActive = runs.find(r => r.status === 'Active')
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
@@ -104,20 +107,18 @@ export function FxView() {
   const autoSource = picked.length ? `Bảng tỷ giá: ${[...new Set(picked.map(x => `${x.source} ngày ${formatDate(x.date)}`))].join('; ')} (mua cho số dư Nợ, bán cho số dư Có)` : ''
   const sourceText = source || autoSource
   const setKept = (id: string, patch: Partial<Kept> | null) => setExcluded(x => { const n = { ...x }; if (patch) n[id] = { ...(n[id] ?? { reason: '' }), ...patch }; else delete n[id]; return n })
-  const exclusionPayload = () => Object.entries(excluded).map(([lineId, x]) => {
-    const foreignAmount = x.amount === undefined ? null : parseMoney(x.amount)
-    if (x.amount !== undefined && !foreignAmount) throw new Error('Nhập số nguyên tệ của phần nợ đã trích lập dự phòng.')
-    return { lineId, reason: x.reason.trim(), foreignAmount }
-  })
+  const exclusionPayload = () => exclusionsOf(excluded)
   const refundPayload = () => Object.entries(refunds).map(([lineId, reason]) => ({ lineId, reason: reason.trim() }))
   const unexplained = [...Object.values(excluded).map(x => x.reason), ...Object.values(refunds)].some(x => !x.trim()) || banks.some(r => hasOwn(r) && !ownOf(ownKey(r)).source.trim())
-  const unresolved = (plan?.rows ?? []).filter(r => r.unresolved && r.journalLineId)
+  const unresolved = (plan?.rows ?? []).filter(r => r.unresolved && r.journalLineId && r.keptIssue === 'None')
+  const undecided = held.filter(r => r.keptIssue !== 'None' && !(r.journalLineId! in excluded))
   const preview = () => run(async () => { const list = ratePayload(); await fetchPlan(() => post<Plan>('/fx/revaluations/preview', { date: asOf, rates: list, exclusions: exclusionPayload(), refundable: refundPayload() })) })
   const revalue = () => act(async () => {
     if (!plan) throw new Error('Xem trước rồi mới ghi sổ.')
     // Máy chủ tính lại và so dấu số liệu: khoản mở hoặc số dư đổi ở máy khác thì từ chối, phải xem trước lại.
     const r = await post<{ voucherId: string | null }>('/fx/revaluations', { date: asOf, rates: ratePayload(), rateSource: sourceText, exclusions: exclusionPayload(), refundable: refundPayload(), fingerprint: plan.fingerprint }).catch(e => { clearPlan(); throw e })
-    clearPlan(); markRates([rates, ownRates, excluded, refunds, source])
+    // Khoản đã đánh giá lại mang mã dòng mới; phần giữ nguyên do máy chủ tự mang sang nên bỏ lựa chọn theo mã cũ.
+    clearPlan(); setExcluded({}); setRefunds({}); markRates([rates, ownRates, {}, {}, source])
     return r
   }, (r: { voucherId: string | null }) => ({ text: `Đã đánh giá lại số dư ngoại tệ ngày ${formatDate(asOf)}${r.voucherId ? ' và ghi sổ' : '; không có chênh lệch nên không có bút toán'}.`, links: r.voucherId ? [voucherLink(r.voucherId, 'bút toán đánh giá lại')] : [] }))
 
@@ -176,10 +177,20 @@ export function FxView() {
         </fieldset>}
         {provisions.length > 0 && <fieldset className="choices">
           <legend>Nợ phải thu đã trích lập dự phòng khó đòi</legend>
-          <p className="muted">Thông tư 99 (tài khoản 413, mục 1.5.1): phần nợ phải thu đã trích lập dự phòng thì không đánh giá lại. Chọn khoản nợ, ghi số nguyên tệ của phần đó và căn cứ trích lập.</p>
-          <label>Thêm khoản <select value="" onChange={e => { if (e.target.value) setKept(e.target.value, { amount: '' }) }}><option value="">Chọn khoản nợ</option>
-            {provisions.filter(r => !(r.journalLineId! in excluded)).map(r => <option key={r.journalLineId} value={r.journalLineId!}>{r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}</option>)}</select></label>
-          {provisions.filter(r => excluded[r.journalLineId!]?.amount !== undefined).map(r => { const id = r.journalLineId!, x = excluded[id], name = r.originVoucherNumber ?? r.voucherNumber; return <div key={id}>
+          <p className="muted">Thông tư 99 (tài khoản 413, mục 1.5.1): phần nợ phải thu đã trích lập dự phòng thì không đánh giá lại. Chọn khoản nợ, ghi số nguyên tệ của phần đó và căn cứ trích lập. Phần đã chọn giữ đúng giá trị ghi sổ lúc đó ở mọi lần đánh giá sau, đến khi có quyết định đổi.</p>
+          {held.map(r => { const id = r.journalLineId!, x = excluded[id], name = r.originVoucherNumber ?? r.voucherNumber; return <div key={id}>
+            {r.keptIssue === 'None'
+              ? <p>{r.partnerCode} · {name}: đang giữ nguyên {formatMoney(r.excludedForeign)} {r.currency} = {formatMoney(r.keptBook)} từ ngày {formatDate(r.keptSince ?? '')}. Căn cứ: {r.keptReason}. {r.keptOptions && 'Khoản nợ đã thu một phần, mặc định trừ theo tỷ lệ.'} {!x && <button onClick={() => setKept(id, { change: true, amount: '' })}>Đổi phần giữ nguyên</button>}</p>
+              : <p className="msg error">{r.partnerCode} · {name}: {r.note}. {r.keptIssue === 'Verify' && !x && <button onClick={() => setKept(id, { change: true, amount: '', keptBook: '' })}>Nhập theo hồ sơ đã xác minh</button>}</p>}
+            {r.keptOptions && !x?.change && <label>Tiền đã thu trừ vào {name} <select value={x?.allocation ?? ''} onChange={e => setKept(id, e.target.value ? { allocation: e.target.value as KeptOption['allocation'] } : null)}><option value="">Mặc định: trừ đều theo tỷ lệ</option>
+              {r.keptOptions.filter(o => o.allocation !== 'Proportional').map(o => <option key={o.allocation} value={o.allocation}>{ALLOCATION_VI[o.allocation]}: còn giữ {formatMoney(o.foreign)} {r.currency} = {formatMoney(o.book)}</option>)}</select></label>}
+            {x?.change && <label>Phần giữ nguyên mới của {name}, còn {formatMoney(r.foreignBalance)} {r.currency} (nhập 0 khi không còn giữ) <QtyInput inputMode="decimal" value={x.amount ?? ''} onChange={e => setKept(id, { amount: e.target.value })} /></label>}
+            {x?.keptBook !== undefined && <label>Giá trị ghi sổ gốc của phần đó <MoneyInput value={x.keptBook} onChange={e => setKept(id, { keptBook: e.target.value })} /></label>}
+            {x && <label>Quyết định, căn cứ {name} <input maxLength={200} value={x.reason} onChange={e => setKept(id, { reason: e.target.value })} /></label>}
+            {x && <button onClick={() => setKept(id, null)}>Bỏ</button>}</div> })}
+          {fresh.length > 0 && <label>Thêm khoản <select value="" onChange={e => { if (e.target.value) setKept(e.target.value, { amount: '' }) }}><option value="">Chọn khoản nợ</option>
+            {fresh.filter(r => !(r.journalLineId! in excluded)).map(r => <option key={r.journalLineId} value={r.journalLineId!}>{r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}</option>)}</select></label>}
+          {fresh.filter(r => excluded[r.journalLineId!]?.amount !== undefined).map(r => { const id = r.journalLineId!, x = excluded[id], name = r.originVoucherNumber ?? r.voucherNumber; return <div key={id}>
             <label>{r.partnerCode} · {name}, còn {formatMoney(r.foreignBalance)} {r.currency}: phần đã dự phòng <QtyInput inputMode="decimal" value={x.amount ?? ''} onChange={e => setKept(id, { amount: e.target.value })} /></label>
             <label>Căn cứ trích lập {name} <input maxLength={200} value={x.reason} onChange={e => setKept(id, { reason: e.target.value })} /></label>
             <button onClick={() => setKept(id, null)}>Bỏ</button></div> })}
@@ -200,11 +211,12 @@ export function FxView() {
             <td className="num">{r.rate == null ? '' : formatMoney(r.rate)}</td><td className="num">{r.target == null ? '' : formatMoney(r.target)}</td>
             <td className="num">{r.adjustment == null ? '' : formatMoney(r.adjustment)}</td></tr>)}</tbody>
         </table></div>}
+        {undecided.length > 0 && <div className="msg error">Còn {undecided.length} khoản nợ đã dự phòng chưa biết phần giữ nguyên; chọn ở mục Nợ phải thu đã trích lập dự phòng rồi xem trước.</div>}
         {unresolved.length > 0 && <div className="msg error"><b>Chưa hoàn tất được: có khoản không ghi được chênh lệch.</b> Ghi lý do để lưu là ngoại lệ rồi xem trước lại, hoặc xử lý bằng chứng từ riêng.
           <ul>{unresolved.map(r => <li key={r.journalLineId}>{r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}, đang ghi {formatMoney(r.bookBalance)}, giá trị mới {formatMoney(r.target ?? '0')} <button onClick={async () => { const reason = await askText('Lý do ghi nhận là ngoại lệ:'); if (reason) setKept(r.journalLineId!, { reason }) }}>Ghi lý do</button></li>)}</ul></div>}
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <button disabled={busy || !scopeReady} onClick={preview}>Xem trước đánh giá lại</button>
-          <button className="primary" disabled={busy || !ready || !planReady || !sourceText.trim() || unexplained || unresolved.length > 0} onClick={revalue} title={!planReady ? 'Xem trước rồi mới ghi sổ' : unexplained ? 'Ghi lý do cho từng khoản không đánh giá lại và nguồn của từng tỷ giá riêng' : ''}>Đánh giá lại và ghi sổ</button>
+          <button className="primary" disabled={busy || !ready || !planReady || !sourceText.trim() || unexplained || unresolved.length > 0 || undecided.length > 0} onClick={revalue} title={!planReady ? 'Xem trước rồi mới ghi sổ' : unexplained ? 'Ghi lý do cho từng khoản không đánh giá lại và nguồn của từng tỷ giá riêng' : ''}>Đánh giá lại và ghi sổ</button>
         </div>
       </section>
 

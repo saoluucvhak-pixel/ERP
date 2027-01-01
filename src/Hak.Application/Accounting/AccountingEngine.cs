@@ -635,6 +635,16 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         return p;
     }
 
+    /// <summary>
+    /// Điều kiện ngày của chứng từ nháp theo đúng quy tắc lúc lưu (<see cref="FiscalYearForAsync"/>): null là lưu được; ngược lại là lý do. Màn xem trước, nhập Excel
+    /// gọi hàm này để báo trước khi người dùng bấm nhập, lúc ghi vẫn kiểm lại (rà soát đợt 23).
+    /// </summary>
+    public async Task<string?> DraftDateProblemAsync(Guid companyId, DateOnly date)
+    {
+        try { await FiscalYearForAsync(companyId, date); return null; }
+        catch (DomainException ex) when (ex.Code == ErrorCodes.FiscalYearNotFound) { return ex.Message; }
+    }
+
     private async Task<FiscalYear> FiscalYearForAsync(Guid companyId, DateOnly date)
         => await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == companyId && f.StartDate <= date && f.EndDate >= date)
            ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {date.Vn()}.");

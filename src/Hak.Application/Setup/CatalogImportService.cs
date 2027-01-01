@@ -258,6 +258,9 @@ public sealed partial class CatalogImportService(HakDbContext db, SetupService s
         if (issues.Count == 0 && totalDebit != totalCredit)
             issues.Add(new(0, "Tổng", $"Tổng Nợ {totalDebit} khác tổng Có {totalCredit} (chênh {totalDebit - totalCredit})."));
         if (lines.Count == 0 && issues.Count == 0) issues.Add(new(0, "Tổng", "Không có dòng số dư nào."));
+        // Cùng quy tắc với lúc lưu: ngày số dư phải thuộc một năm tài chính đã mở (rà soát đợt 23, năm 2031 chưa mở trước đây chỉ báo khi lưu).
+        if (await engine.DraftDateProblemAsync(ctx.CompanyId, date) is { } dateProblem)
+            issues.Add(new(0, "Ngày số dư", $"{dateProblem} Mở năm tài chính ở màn Thiết lập rồi kiểm tra lại."));
         if (await db.Vouchers.AnyAsync(v => v.CompanyId == ctx.CompanyId && v.VoucherType == VoucherTypes.OpeningBalance && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed))
             notes.Add("Công ty đã có chứng từ số dư đầu kỳ (OPB) khác — kiểm tra để tránh nhập trùng.");
 
