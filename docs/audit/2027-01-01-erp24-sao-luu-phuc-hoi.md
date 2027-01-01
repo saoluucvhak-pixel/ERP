@@ -38,3 +38,25 @@ Cơ sở: rà soát ERP 24 trên main a6f17cc95614 (PR 240). Chia ba PR xếp ch
 ### Hoàn tác
 
 Hoàn tác PR bằng revert. Hồ sơ `.hak-catalog` là tệp phụ, bản cũ của phần mềm bỏ qua; xóa thư mục đó không làm hỏng bản sao lưu.
+
+## PR 2 • Vòng đời và nơi lưu
+
+- **Nguồn do hệ thống ghi.** Mỗi bản có `BackupId`; bản lịch ghi `Origin = scheduled` và `InstallationId` (mã riêng của cài đặt, lưu trong tệp cấu hình sao lưu tự động của máy) ở phần đầu tệp và hồ sơ; bản làm tay ghi `manual`. Lượt dọn không còn suy từ ghi chú, tên hay giờ ghi tệp: bản tay ghi chú "Tự động theo lịch" vẫn còn sau chín vòng dọn. Tuổi tính theo giờ tạo trong phần đầu tệp.
+- **Chính sách giữ** (`BackupRetention`). Không bao giờ tự xóa: bản làm tay, bản không rõ nguồn (do phiên bản cũ tạo, mặc định giữ), bản đã ghim, bản của máy khác, bản đang chờ chép, 7 bản lịch mới nhất, 7 bản lịch đầy đủ mới nhất, bản đầy đủ gần nhất ở từng nơi. Bảy bản thiếu tệp liên tiếp không loại bản đủ cuối. Ở nơi chép, bản là đầy đủ khi hồ sơ ghi đã chép đúng dấu vết tới đó.
+- **Ghim** trước khóa sổ, nâng cấp: `POST /api/admin/backups/pin` (bắt buộc lý do, có nhật ký). **Xem trước** danh sách dọn kèm lý do: `GET /api/admin/backups/prune-preview`. Mỗi lần dọn ghi nhật ký `backup.prune` với tên tệp và lý do.
+- **Ghi tệp.** Bản mã hóa ghi ra `.writing-<mã tác vụ>.part` tạo mới độc quyền, đẩy xuống đĩa rồi đổi tên không ghi đè; chỉ dọn tệp tạm do chính tác vụ đặt. Tên bản mang mã riêng nên hai bản cùng giây không tranh tên.
+- **Điều phối.** Khóa `.hak-create.lock` độc quyền trên thư mục sao lưu: chạy tay, lịch và tiến trình khác dùng chung thư mục lần lượt chạy (chờ tối đa 5 giây rồi báo). Nhiều máy dùng chung CSDL mà mỗi máy một thư mục: mỗi máy tạo bản riêng, tên không trùng; lượt dọn ở nơi chép dùng chung chỉ xóa bản có `InstallationId` của chính máy đó.
+- **Nơi chép.** Từ chối thư mục chép trùng, nằm trong hoặc chứa thư mục sao lưu chính. Thư mục chép mất cả nơi chứa (ổ ngoài chưa cắm, ổ mạng mất) thì báo lỗi, không tạo thư mục ở chỗ khác, bản chờ chép được giữ. Tệp đánh dấu `.hak-copy-target.json`: nơi chép đổi sang ổ khác cùng chữ ổ thì dừng chép cho tới khi quản trị lưu lại cấu hình. Cùng ổ (Windows, cùng chữ ổ) thì cảnh báo không phải nơi độc lập. Kiểm chỗ trống trước khi tạo bản (ổ thư mục sao lưu) và trước khi chép (nơi chép).
+- **Vùng tạm theo tác vụ.** Mỗi tác vụ tạo, kiểm tra giữ `.job-<mã>.lock` mở độc quyền; tệp tạm mang cùng mã. Lượt dọn chỉ xóa vùng tạm của tác vụ đã chết và quá 24 giờ, gồm cả `.verify-files-*` bỏ dở; không đụng `restored-*`, `rescue-*`, tệp `.hakbk` hay tệp khác tên. Kiểm kê `GET /api/admin/backups/storage`: số bản, vùng tạm, bản phục hồi đã bàn giao, chỗ trống, cảnh báo dung lượng.
+- **Nhật ký.** Không ghi mật khẩu, khóa, chuỗi kết nối hay nội dung chứng từ; nhật ký chỉ có tên tệp, đường dẫn tương đối, số đếm, lý do.
+
+### Tương thích
+
+- Bản lịch do phiên bản trước tạo không có nguồn nên được giữ (không tự xóa nữa). Sau khi nâng cấp, xem danh sách dọn và xóa tay các bản cũ không cần.
+- Lần chép đầu sau nâng cấp ghi tệp đánh dấu vào nơi chép đang dùng.
+- Tệp `auto-backup.json` thêm `InstallationId`, `CopyTargetId`; phiên bản cũ đọc tệp mới vẫn bỏ qua trường lạ.
+
+### Chưa làm được trong PR này
+
+- Kiểm chỗ trống trên máy chủ PostgreSQL (không đo được từ máy chạy ERP); chỉ kiểm ổ của máy chạy ERP.
+- Điều phối giữa nhiều máy dùng chung CSDL bằng khóa trong CSDL (cần migration): hiện chỉ khóa theo thư mục và tên không trùng.

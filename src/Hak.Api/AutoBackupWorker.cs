@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using Hak.Application.Backup;
 using Hak.Domain.Common;
 
@@ -25,6 +24,8 @@ public sealed class AutoBackupStatus
     public string? LastFullFile { get; set; }
     /// <summary>Lần gần nhất chép ra ngoài đã đọc lại khớp dấu vết kiểm tra.</summary>
     public DateTime? LastCopyVerifiedUtc { get; set; }
+    /// <summary>Cảnh báo về nơi chép (cùng ổ với thư mục chính, không phải nơi độc lập).</summary>
+    public string? CopyWarning { get; set; }
 }
 
 /// <summary>Cấu hình nhập trên màn Quản trị. Passphrase trống = giữ mật khẩu đang dùng.</summary>
@@ -39,7 +40,6 @@ public sealed record AutoBackupInput(bool Enabled, string Time, int KeepDays, st
 public sealed class AutoBackupWorker(IServiceScopeFactory scopes, IConfiguration config, BackupOptions options, AutoBackupStatus status, IClock clock, ILogger<AutoBackupWorker> log, AutoBackupStore? store = null) : BackgroundService
 {
     public const string PassphraseVariable = "HAK_BACKUP_PASSPHRASE";
-    private const int KeepAtLeast = 7;
     private readonly SemaphoreSlim gate = new(1, 1);
     private AutoBackupState state = new();
     private string passphrase = "";
@@ -78,6 +78,7 @@ public sealed class AutoBackupWorker(IServiceScopeFactory scopes, IConfiguration
         status.KeepDays = saved?.KeepDays ?? (int.TryParse(config["Hak:AutoBackup:KeepDays"], out var k) && k >= 1 ? k : 30);
         passphrase = (saved is null ? null : store!.Reveal(saved)) ?? Environment.GetEnvironmentVariable(PassphraseVariable) ?? "";
         status.HasPassphrase = passphrase.Length >= options.MinPassphraseLength;
+        status.CopyWarning = status.CopyPath is { } cp ? SameVolumeWarning(cp) : null;
         Publish();
         status.NextRunLocal = null;
 
@@ -128,6 +129,8 @@ public sealed class AutoBackupWorker(IServiceScopeFactory scopes, IConfiguration
                 await svc.PreflightAsync();
             }
             store.Save(new AutoBackupSettings(input.Enabled, time.ToString("HH:mm", CultureInfo.InvariantCulture), input.KeepDays, copy, secret));
+            // Lưu lại cấu hình = người quản trị xác nhận nơi chép hiện tại: nhận lại tệp đánh dấu ở đó (hoặc ghi mới ở lần chép tới).
+            store.CopyTargetId = null;
             Configure();
             await svc.RecordAutoConfigAsync(userId, new { input.Enabled, status.Time, status.KeepDays, status.CopyPath, passphraseChanged = pass is not null });
         }
@@ -136,19 +139,65 @@ public sealed class AutoBackupWorker(IServiceScopeFactory scopes, IConfiguration
 
     private static DomainException Invalid(string message) => new(ErrorCodes.ValidationFailed, message);
 
+    private static readonly StringComparison PathCase = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static string Full(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
+    private static bool Inside(string child, string parent) => Full(child).StartsWith(Full(parent) + Path.DirectorySeparatorChar, PathCase);
+
     private void RequireWritable(string copy)
     {
         if (!Path.IsPathFullyQualified(copy)) throw Invalid(@"Thư mục chép thêm phải là đường dẫn đầy đủ, ví dụ E:\SaoLuuHAK hoặc \\may-chu\sao-luu.");
-        if (string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(copy)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Directory)), StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(Full(copy), Full(options.Directory), PathCase))
             throw Invalid("Thư mục chép thêm trùng với thư mục sao lưu chính; chọn một nơi khác, tốt nhất là ngoài máy này.");
+        if (Inside(copy, options.Directory) || Inside(options.Directory, copy))
+            throw Invalid("Thư mục chép thêm không được nằm trong thư mục sao lưu chính hoặc chứa thư mục đó; chọn một nơi riêng, tốt nhất là ngoài máy này.");
         try
         {
             Directory.CreateDirectory(copy);
             var probe = Path.Combine(copy, $".hak-thu-ghi-{Guid.NewGuid():N}");
-            File.WriteAllText(probe, "");
+            using (var f = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None)) f.Flush(flushToDisk: true);
             File.Delete(probe);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw Invalid($"Không ghi được vào {copy}: {ex.Message}"); }
+    }
+
+    /// <summary>Hai đường dẫn khác nhau chưa chắc là hai ổ độc lập: cùng gốc ổ (cùng chữ ổ, không phải ổ mạng) thì cảnh báo.</summary>
+    private string? SameVolumeWarning(string copy)
+    {
+        try
+        {
+            var a = Path.GetPathRoot(Full(copy)); var b = Path.GetPathRoot(Full(options.Directory));
+            if (string.IsNullOrEmpty(a) || a.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+            return string.Equals(a, b, PathCase) && OperatingSystem.IsWindows()
+                ? $"Thư mục chép {copy} cùng ổ {a} với thư mục sao lưu chính: hỏng ổ là mất cả hai. Nên chép sang ổ USB, ổ mạng hoặc máy khác." : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException) { return null; }
+    }
+
+    private const string CopyMarker = ".hak-copy-target.json";
+
+    /// <summary>
+    /// Tệp đánh dấu nơi chép: lần đầu chép thì ghi mã nơi chép vào thư mục và vào cấu hình máy; các lần sau thư mục phải còn đúng tệp đánh dấu đó,
+    /// nếu không thì có thể đang gắn nhầm ổ khác cùng chữ ổ hoặc ổ ngoài mới, nên dừng chép và báo (dữ liệu đã có ở nơi chép cũ không bị đụng).
+    /// </summary>
+    private CopyError? CheckCopyTarget(string copy)
+    {
+        if (store is null) return null;
+        var marker = Path.Combine(copy, CopyMarker);
+        string? found = null;
+        try { if (File.Exists(marker)) found = System.Text.Json.JsonDocument.Parse(File.ReadAllText(marker)).RootElement.GetProperty("id").GetString(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { }
+        var expected = store.CopyTargetId;
+        if (expected is null)
+        {
+            var id = found ?? Guid.NewGuid().ToString("N");
+            if (found is null)
+                try { File.WriteAllText(marker, System.Text.Json.JsonSerializer.Serialize(new { id, createdUtc = clock.UtcNow, note = "Nơi chép bản sao lưu HAK. Không xóa tệp này." })); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new CopyError($"Không ghi được vào {copy}: {ex.Message}"); }
+            store.CopyTargetId = id;
+            return null;
+        }
+        return found == expected ? null
+            : new CopyError($"Thư mục chép {copy} không phải nơi chép đã dùng trước đây (thiếu hoặc khác tệp đánh dấu {CopyMarker}): có thể đang gắn nhầm ổ. Kiểm tra ổ rồi lưu lại cấu hình sao lưu tự động để nhận nơi chép này.");
     }
 
     /// <summary>Một lần sao lưu: tạo, kiểm tra, chép, dọn. Lần trước chỉ lỗi khâu chép thì chỉ chép lại, trừ khi <paramref name="force"/> (bấm "Chạy ngay") hoặc đã sang kỳ mới.</summary>
@@ -177,8 +226,8 @@ public sealed class AutoBackupWorker(IServiceScopeFactory scopes, IConfiguration
                 state = state with { LastCopyOk = status.CopyPath is null ? null : error is null, LastError = error?.Message };
                 if (error is null && status.CopyPath is not null) state = state with { LastCopyVerifiedUtc = clock.UtcNow, LastCopiedFile = state.LastFile };
                 if (note is not null) state = state with { LastWarning = state.LastWarning is null ? note : $"{note} {state.LastWarning}" };
-                Prune(options.Directory);
-                if (status.CopyPath is { } c && error is null) Prune(c);
+                await PruneAsync(status.CopyPath is not null && error is not null);
+                if (status.CopyPath is { } c && error is null) await PruneAsync(false, c);
                 if (error is not null) log.LogWarning("Sao lưu tự động: {Error}", error.Message);
             }
             catch (Exception ex)
@@ -198,7 +247,7 @@ public sealed class AutoBackupWorker(IServiceScopeFactory scopes, IConfiguration
         using var scope = scopes.CreateScope();
         var svc = scope.ServiceProvider.GetRequiredService<BackupService>();
         var actor = await svc.ScheduledActorAsync();
-        var info = await svc.CreateScheduledAsync(actor, passphrase);
+        var info = await svc.CreateScheduledAsync(actor, passphrase, store?.InstallationId);
         // Chưa qua kiểm tra thì chỉ giữ một bản mới nhất: vẫn còn dữ liệu để cứu, nhưng thử lại mỗi 30 phút không làm đầy ổ đĩa.
         var previous = state.LastUnverifiedFile;
         state = state with { LastUnverifiedFile = info.FileName };
@@ -263,6 +312,9 @@ public sealed class AutoBackupWorker(IServiceScopeFactory scopes, IConfiguration
                 if (parent is null || !Directory.Exists(parent)) return new CopyError($"Không thấy thư mục chép {copy} (ổ ngoài chưa cắm hoặc mất kết nối?).");
                 Directory.CreateDirectory(copy);
             }
+            if (CheckCopyTarget(copy) is { } wrong) return wrong;
+            if (BackupService.FreeBytes(copy) is { } free && free < verified.FileSize + 16L * 1024 * 1024)
+                return new CopyError($"Nơi chép {copy} còn {free / 1024 / 1024:N0} MB, không đủ cho bản {verified.FileSize / 1024 / 1024:N0} MB; giữ bản chờ chép, dọn chỗ rồi chạy lại.");
             var source = Path.Combine(options.Directory, fileName);
             string copiedSha;
             await using (var from = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan))
@@ -290,25 +342,30 @@ public sealed class AutoBackupWorker(IServiceScopeFactory scopes, IConfiguration
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { TryDelete(temp); return new CopyError($"Không chép được sang {copy}: {ex.Message}"); }
     }
 
-    private static byte[] Hash(string path) { using var s = File.OpenRead(path); return SHA256.HashData(s); }
-
     private static void TryDelete(string path)
     {
         try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* bị khóa: lần sau */ }
     }
 
-    /// <summary>Xóa bản TỰ ĐỘNG quá KeepDays ngày nhưng luôn giữ ít nhất 7 bản tự động mới nhất. Bản làm tay không bao giờ tự xóa.</summary>
-    private void Prune(string directory)
+    /// <summary>Dọn theo chính sách giữ (<see cref="BackupRetention"/>): chỉ bản lịch của máy này, quá số ngày giữ, ngoài các bản phải giữ; ghi nhật ký tên và lý do.</summary>
+    private async Task PruneAsync(bool copyPending, string? copyTarget = null)
     {
-        if (!Directory.Exists(directory)) return;
-        var limit = DateTime.UtcNow.AddDays(-status.KeepDays);   // so với giờ ghi tệp của hệ thống tệp, không phải đồng hồ nghiệp vụ
-        foreach (var f in Directory.GetFiles(directory, "hak-backup-*.hakbk").Where(IsAutomatic).OrderByDescending(f => f, StringComparer.Ordinal).Skip(KeepAtLeast))
-            if (File.GetLastWriteTimeUtc(f) < limit) TryDelete(f);
+        using var scope = scopes.CreateScope();
+        var svc = scope.ServiceProvider.GetRequiredService<BackupService>();
+        var waiting = new List<string>();
+        if (copyPending && state.LastFile is { } f) waiting.Add(f);   // nơi chép đang lỗi: giữ bản đang chờ chép
+        if (state.LastCopiedFile is { } c) waiting.Add(c);
+        await svc.PruneAsync(await svc.ScheduledActorAsync(), status.KeepDays, store?.InstallationId, waiting, copyTarget);
     }
 
-    private static bool IsAutomatic(string path)
+    /// <summary>Danh sách dọn xem trước cho màn Quản trị (không xóa gì).</summary>
+    public async Task<object> PrunePreviewAsync(Guid userId)
     {
-        try { using var s = File.OpenRead(path); return BackupFile.ReadHeader(s).Note == BackupService.AutoNote; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DomainException) { return false; }
+        using var scope = scopes.CreateScope();
+        var svc = scope.ServiceProvider.GetRequiredService<BackupService>();
+        var waiting = new[] { state.LastCopyOk == false ? state.LastFile : null, state.LastCopiedFile }.OfType<string>().ToList();
+        var primary = await svc.PrunePreviewAsync(userId, status.KeepDays, store?.InstallationId, waiting);
+        var copy = status.CopyPath is { } cp && Directory.Exists(cp) ? await svc.PrunePreviewAsync(userId, status.KeepDays, store?.InstallationId, waiting, cp) : [];
+        return new { keepDays = status.KeepDays, primary, copy, copyPath = status.CopyPath };
     }
 }

@@ -135,15 +135,18 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
             throw new DomainException(ErrorCodes.ValidationFailed, $"Mật khẩu sao lưu phải có ít nhất {options.MinPassphraseLength} ký tự (lưu giữ riêng, mất mật khẩu là mất bản sao lưu).");
         await PreflightAsync();
         Directory.CreateDirectory(options.Directory);
+        // Một lần tạo bản tại một thời điểm trên một thư mục, kể cả giữa hai tiến trình (chạy tay và lịch, hai máy chung thư mục).
+        using var exclusive = CreateLock();
+        using var job = JobLease.Acquire(options.Directory);
         DeleteStaleTemporaryFiles();
         var backupId = Guid.NewGuid().ToString("N");
         var stamp = clock.UtcNow.ToString("yyyyMMdd-HHmmss");
-        var snapshot = Path.Combine(options.Directory, $".snapshot-{Guid.NewGuid():N}.db");
-        // Tên mang mã riêng của bản: hai tác vụ cùng giây (chạy tay và lịch, hai máy chung thư mục) không tranh một tên.
+        var snapshot = Path.Combine(options.Directory, $".snapshot-{job.Id}.db");
+        // Tên mang mã riêng của bản: hai tác vụ cùng giây không tranh một tên.
         var fileName = $"hak-backup-{stamp}-{backupId[..8]}.hakbk";
-        var package = Path.Combine(options.Directory, $".package-{Guid.NewGuid():N}.zip");
+        var package = Path.Combine(options.Directory, $".package-{job.Id}.zip");
+        var writing = Path.Combine(options.Directory, $".writing-{job.Id}.part");
         var target = Path.Combine(options.Directory, fileName);
-        var created = false;   // chỉ dọn tệp đích do chính lần này tạo
         try
         {
             IReadOnlyList<SnapshotFile> rows;
@@ -164,6 +167,11 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
                 rows = await ReadFilesAsync(snap);
             }
             if (AfterSnapshotForTest is { } hook) await hook();
+            // Chỗ trống: gói chưa mã hóa và bản mã hóa cùng nằm trên ổ của thư mục sao lưu lúc ghi.
+            var need = 2 * (new FileInfo(snapshot).Length + rows.Sum(r => r.Size)) + 16L * 1024 * 1024;
+            var free = FreeBytes(options.Directory);
+            if (free is { } f && f < need)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Ổ chứa thư mục sao lưu còn {f / 1024 / 1024:N0} MB, cần khoảng {need / 1024 / 1024:N0} MB để tạo bản sao lưu. Dọn chỗ trống rồi thử lại; dữ liệu đang chạy không bị ảnh hưởng.");
             BackupManifest manifest;
             if (attachments is null) manifest = BuildPackage(snapshot, package, rows, backupId, packFiles: false);
             else
@@ -174,14 +182,15 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
                 finally { attachments.Gate.Release(); }
             }
             BackupHeader header;
+            // Ghi ra tên tạm riêng của lần này, đẩy xuống đĩa rồi mới đổi sang tên thật, không ghi đè: máy tắt giữa chừng không để lại tệp trông như bản đủ.
             await using (var input = File.OpenRead(package))
-            await using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await using (var output = new FileStream(writing, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                created = true;
                 header = BackupFile.Encrypt(input, output, passphrase, IsPostgres ? "PostgreSQL+files" : "SQLite+files", note?.Trim() ?? "", clock.UtcNow, options.Iterations,
                     backupId: backupId, origin: origin, installationId: installationId);
                 output.Flush(flushToDisk: true);
             }
+            File.Move(writing, target, overwrite: false);
             var problems = manifest.Problems ?? [];
             var status = problems.Any(p => BackupIssueKinds.MakesIncomplete(p.Kind)) ? AttachmentStatuses.Incomplete
                 : manifest.Attachments.Count == 0 && rows.Count == 0 ? AttachmentStatuses.None : AttachmentStatuses.Complete;
@@ -192,12 +201,7 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
                 attachments = manifest.Attachments.Count, attachmentStatus = status, issues = problems.GroupBy(p => p.Kind).ToDictionary(g => g.Key, g => g.Count()), manifest.ExtraFiles });
             return info;
         }
-        catch
-        {
-            if (created) TryDelete(target);
-            throw;
-        }
-        finally { SqliteConnection.ClearAllPools(); foreach (var f in new[] { snapshot, snapshot + "-wal", snapshot + "-shm", package }) TryDelete(f); }
+        finally { SqliteConnection.ClearAllPools(); foreach (var f in new[] { snapshot, snapshot + "-wal", snapshot + "-shm", package, writing }) TryDelete(f); }
     }
 
     /// <summary>Đọc các dòng tệp đính kèm trên một kết nối đang đứng ở đúng bản chụp. Lỗi đọc là lỗi thật (bản chụp luôn có lược đồ hiện tại), không quy thành "không có tệp".</summary>
@@ -271,9 +275,11 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
     {
         await RequireSystemAdminAsync(userId);
         var path = BackupPath(fileName);
-        var raw = Path.Combine(options.Directory, $".verify-{Guid.NewGuid():N}.bin");
-        var work = Path.Combine(options.Directory, $".verify-{Guid.NewGuid():N}.db");
-        var stagedFiles = Path.Combine(options.Directory, $".verify-files-{Guid.NewGuid():N}");
+        using var job = JobLease.Acquire(options.Directory);
+        DeleteStaleTemporaryFiles();
+        var raw = Path.Combine(options.Directory, $".verify-{job.Id}.bin");
+        var work = Path.Combine(options.Directory, $".verify-{job.Id}.db");
+        var stagedFiles = Path.Combine(options.Directory, $".verify-files-{job.Id}");
         BackupVerification result;
         PostgresBackupTools? pg = null;
         string? scratch = null;
@@ -660,13 +666,142 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
 
     public Task RecordAutoConfigAsync(Guid userId, object data) => LogAsync(userId, "backup.auto_config", "auto-backup", data);
 
-    /// <summary>Tệp tạm CHƯA mã hóa còn sót khi phần mềm bị tắt giữa chừng (quá 24 giờ, chỉ đúng các tên do lớp này đặt).</summary>
+    // ------------------------------------------------------------------ vùng tạm, khóa, dung lượng (ERP 24, PR 2)
+
+    private static readonly System.Text.RegularExpressions.Regex TempName =
+        new(@"^\.(snapshot|package|writing|verify|verify-files)-(?<job>[0-9a-f]{32})(\.db(-wal|-shm)?|\.zip|\.part|\.bin)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Mỗi tác vụ (tạo, kiểm tra) giữ một tệp khóa <c>.job-&lt;mã&gt;.lock</c> mở độc quyền trong suốt thời gian chạy; tệp tạm của tác vụ mang cùng mã. Lượt dọn chỉ xóa tệp tạm của tác vụ đã chết
+    /// (không mở được khóa) và đã quá 24 giờ, kể cả thư mục .verify-files-* bỏ dở. Không bao giờ đụng restored-*, rescue-* hay tệp .hakbk.
+    /// </summary>
+    public sealed class JobLease : IDisposable
+    {
+        public string Id { get; }
+        private readonly FileStream handle;
+        private JobLease(string id, FileStream handle) { Id = id; this.handle = handle; }
+        public static JobLease Acquire(string directory)
+        {
+            Directory.CreateDirectory(directory);
+            var id = Guid.NewGuid().ToString("N");
+            var fs = new FileStream(Path.Combine(directory, $".job-{id}.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            fs.Write(System.Text.Encoding.UTF8.GetBytes($"{Environment.MachineName} {Environment.ProcessId} {DateTime.UtcNow:O}"));
+            fs.Flush();
+            return new JobLease(id, fs);
+        }
+        public void Dispose() => handle.Dispose();
+
+        /// <summary>true: tác vụ còn chạy (khóa đang được giữ).</summary>
+        public static bool IsAlive(string directory, string id)
+        {
+            var path = Path.Combine(directory, $".job-{id}.lock");
+            if (!File.Exists(path)) return false;
+            try { using var _ = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return false; }
+            catch (IOException) { return true; }
+            catch (UnauthorizedAccessException) { return true; }
+        }
+    }
+
+    private IDisposable CreateLock()
+    {
+        var path = Path.Combine(options.Directory, ".hak-create.lock");
+        for (var i = 0; ; i++)
+        {
+            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (i < 20) { Thread.Sleep(250); }
+            catch (IOException) { throw new DomainException(ErrorCodes.ValidationFailed, "Đang có một lần sao lưu khác chạy trên thư mục sao lưu này (chạy tay, theo lịch hoặc từ máy khác); thử lại sau ít phút."); }
+        }
+    }
+
+    /// <summary>Chỗ trống của ổ chứa thư mục; null nếu hệ điều hành không cho biết (ổ mạng).</summary>
+    public static long? FreeBytes(string directory)
+    {
+        try { return new DriveInfo(Path.GetFullPath(directory)).AvailableFreeSpace; }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Tệp tạm CHƯA mã hóa còn sót khi phần mềm bị tắt giữa chừng: chỉ tên do lớp này đặt, tác vụ đã chết, quá 24 giờ.</summary>
     private void DeleteStaleTemporaryFiles()
     {
-        var limit = DateTime.UtcNow.AddHours(-24);
-        foreach (var pattern in new[] { ".snapshot-*.db*", ".package-*.zip", ".verify-*.bin", ".verify-*.db*" })
-            foreach (var f in Directory.GetFiles(options.Directory, pattern))
-                if (File.GetLastWriteTimeUtc(f) < limit) TryDelete(f);
+        foreach (var t in Temporaries().Where(t => !t.Alive && t.WrittenUtc < DateTime.UtcNow.AddHours(-24)))
+            try { if (t.IsDirectory) Directory.Delete(t.Path, true); else File.Delete(t.Path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* lần sau */ }
+        foreach (var l in Directory.GetFiles(options.Directory, ".job-*.lock"))
+            if (Path.GetFileName(l)[5..^5] is var id && !JobLease.IsAlive(options.Directory, id) && File.GetLastWriteTimeUtc(l) < DateTime.UtcNow.AddHours(-24)) TryDelete(l);
+    }
+
+    public sealed record TemporaryItem(string Path, bool IsDirectory, long Bytes, DateTime WrittenUtc, bool Alive);
+
+    private IEnumerable<TemporaryItem> Temporaries()
+    {
+        if (!Directory.Exists(options.Directory)) yield break;
+        foreach (var entry in Directory.EnumerateFileSystemEntries(options.Directory, ".*"))
+        {
+            var m = TempName.Match(Path.GetFileName(entry));
+            if (!m.Success) continue;
+            var isDir = Directory.Exists(entry);
+            long bytes = 0;
+            try { bytes = isDir ? Directory.EnumerateFiles(entry, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : new FileInfo(entry).Length; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            yield return new TemporaryItem(entry, isDir, bytes, isDir ? Directory.GetLastWriteTimeUtc(entry) : File.GetLastWriteTimeUtc(entry), JobLease.IsAlive(options.Directory, m.Groups["job"].Value));
+        }
+    }
+
+    public sealed record StorageReport(string Directory, long? FreeBytes, int Backups, long BackupBytes, int TemporaryItems, long TemporaryBytes, int StaleTemporaryItems,
+        int RestoredItems, long RestoredBytes, string? Warning);
+
+    /// <summary>Kiểm kê thư mục sao lưu: số bản, vùng tạm (còn sống / bỏ dở), bản phục hồi đã bàn giao (không tự dọn), chỗ trống và cảnh báo.</summary>
+    public async Task<StorageReport> StorageAsync(Guid userId)
+    {
+        await RequireSystemAdminAsync(userId);
+        var dir = options.Directory;
+        if (!Directory.Exists(dir)) return new StorageReport(dir, null, 0, 0, 0, 0, 0, 0, 0, "Chưa có thư mục sao lưu.");
+        var backups = Directory.GetFiles(dir, "*.hakbk").Select(f => new FileInfo(f).Length).ToList();
+        var temps = Temporaries().ToList();
+        long Size(string p) => Directory.Exists(p) ? Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : new FileInfo(p).Length;
+        var restored = Directory.EnumerateFileSystemEntries(dir).Where(p => Path.GetFileName(p) is var n && (n.StartsWith("restored-", StringComparison.Ordinal) || n.StartsWith("rescue-", StringComparison.Ordinal))).ToList();
+        var free = FreeBytes(dir);
+        var largest = backups.Count == 0 ? 0 : backups.Max();
+        var warning = free is { } f && largest > 0 && f < 3 * largest ? $"Ổ chứa thư mục sao lưu chỉ còn {f / 1024 / 1024:N0} MB, dưới 3 lần bản lớn nhất ({largest / 1024 / 1024:N0} MB): lần sao lưu tới có thể không đủ chỗ."
+            : temps.Any(t => !t.Alive && t.WrittenUtc < DateTime.UtcNow.AddHours(-24)) ? "Có vùng tạm của tác vụ bỏ dở quá 24 giờ; lần sao lưu tới sẽ dọn." : null;
+        return new StorageReport(dir, free, backups.Count, backups.Sum(), temps.Count, temps.Sum(t => t.Bytes), temps.Count(t => !t.Alive), restored.Count, restored.Sum(Size), warning);
+    }
+
+    /// <summary>Ghim / bỏ ghim một bản (không bao giờ tự dọn bản đã ghim): dùng trước khóa sổ, nâng cấp.</summary>
+    public async Task PinAsync(Guid userId, string fileName, bool pinned, string? reason)
+    {
+        await RequireSystemAdminAsync(userId);
+        var path = BackupPath(fileName);
+        if (pinned && string.IsNullOrWhiteSpace(reason)) throw new DomainException(ErrorCodes.ValidationFailed, "Nhập lý do ghim, ví dụ: trước khóa sổ năm 2026.");
+        BackupHeader h;
+        await using (var s = File.OpenRead(path)) h = BackupFile.ReadHeader(s);
+        Catalog.Update(fileName, r => (r ?? new BackupRecord(fileName, h.BackupId, h.CreatedAt) { Origin = h.Origin, InstallationId = h.InstallationId }) with
+            { Pinned = pinned, PinReason = pinned ? reason!.Trim() : null });
+        await LogAsync(userId, pinned ? "backup.pin" : "backup.unpin", fileName, new { reason = pinned ? reason!.Trim() : null });
+    }
+
+    /// <summary>Xem trước danh sách dọn của thư mục chính (hoặc nơi chép) với số ngày giữ cho trước; không xóa gì.</summary>
+    public async Task<IReadOnlyList<PruneDecision>> PrunePreviewAsync(Guid userId, int keepDays, string? installationId, IReadOnlyCollection<string> waiting, string? copyTarget = null)
+    {
+        await RequireSystemAdminAsync(userId);
+        return BackupRetention.Plan(copyTarget ?? options.Directory, Catalog, keepDays, clock.UtcNow, installationId, waiting, copyTarget);
+    }
+
+    /// <summary>Dọn theo kế hoạch: xóa đúng các tệp có quyết định xóa, ghi nhật ký tên và lý do.</summary>
+    public async Task<IReadOnlyList<PruneDecision>> PruneAsync(Guid actorId, int keepDays, string? installationId, IReadOnlyCollection<string> waiting, string? copyTarget = null)
+    {
+        var dir = copyTarget ?? options.Directory;
+        var plan = BackupRetention.Plan(dir, Catalog, keepDays, clock.UtcNow, installationId, waiting, copyTarget);
+        var deleted = new List<PruneDecision>();
+        foreach (var d in plan.Where(d => d.Delete))
+        {
+            try { File.Delete(Path.Combine(dir, d.FileName)); deleted.Add(d); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* bị khóa: lần sau */ }
+            if (copyTarget is null) Catalog.Delete(d.FileName);
+        }
+        if (deleted.Count > 0)
+            await LogAsync(actorId, "backup.prune", copyTarget is null ? "backups" : "copy", new { location = copyTarget is null ? "primary" : "copy", keepDays, files = deleted.Select(d => new { d.FileName, d.Reason }) });
+        return deleted;
     }
 
     public async Task RequireSystemAdminAsync(Guid userId)
