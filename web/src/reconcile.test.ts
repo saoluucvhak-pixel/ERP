@@ -63,3 +63,11 @@ test('phạm vi: kỳ kế toán, một ngày hoặc khoảng ngày, mỗi lần
   const v = { from: '2026-03-01', to: '2026-03-10' }
   assert.deepEqual([scopeQuery({ ...v, periodId: 'p1' }), scopeQuery({ ...v, periodId: ONE_DAY }), scopeQuery({ ...v, periodId: '' })], ['periodId=p1', 'asOf=2026-03-10', 'from=2026-03-01&to=2026-03-10'])
 })
+
+test('ERP 26: biên bản tách tiền chênh lệch theo trị tuyệt đối và chênh ròng; mục thiếu chênh ròng ghi 0', () => {
+  const swapped = { ...item('LEDGER', 'Difference', [line('Difference', { difference: '-25000000', incident: 'v1' }), line('Difference', { difference: '25000000', incident: 'v1' })]), wrongCount: 1, amount: '25000000', netAmount: '0' }
+  const at = (h: string) => SUMMARY_COLUMNS.findIndex(c => c.header.startsWith(h))
+  const [row] = summaryRows([swapped])
+  assert.deepEqual([row[at('Chứng từ')], row[at('Tiền chênh lệch')], row[at('Chênh ròng')]], ['1', '25000000', '0'])
+  assert.equal(summaryRows([item('A', 'Matched', [])])[0][at('Chênh ròng')], '0')
+})

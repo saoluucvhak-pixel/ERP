@@ -22,8 +22,12 @@ namespace Hak.Application.Reconciliation;
 /// <summary>Kết luận của một mục hoặc một dòng, theo mức nặng dần: khớp, chờ xử lý hoặc chuyển kỳ hợp lệ, cảnh báo cần người xem, chênh lệch số liệu.</summary>
 public enum ReconcileStatus { Matched = 0, CarryOver = 1, Warning = 2, Difference = 3 }
 
-/// <summary>Nơi xử lý một dòng: màn hình, chiều mua hoặc bán, hồ sơ mở thẳng. Màn chưa mở được từng hồ sơ thì mang tab, tài khoản, kỳ, hoặc mẫu báo cáo với ngày bắt đầu.</summary>
-public sealed record ReconcileTarget(string Screen, string? Kind = null, string? OpenType = null, Guid? OpenId = null, string? Tab = null, Guid? AccountId = null, Guid? PeriodId = null, Guid? ReportId = null, DateOnly? From = null)
+/// <summary>
+/// Nơi xử lý một dòng: màn hình, chiều mua hoặc bán, hồ sơ mở thẳng. Màn chưa mở được từng hồ sơ thì mang tab, tài khoản, đối tượng, kỳ, hoặc mẫu báo cáo với ngày bắt đầu.
+/// Chỉ mang mã để chọn dòng; quyền vẫn kiểm ở máy chủ của màn đích.
+/// </summary>
+public sealed record ReconcileTarget(string Screen, string? Kind = null, string? OpenType = null, Guid? OpenId = null, string? Tab = null, Guid? AccountId = null, Guid? PeriodId = null, Guid? ReportId = null, DateOnly? From = null,
+    Guid? PartnerId = null)
 {
     public static ReconcileTarget Voucher(Guid id) => new("vouchers", OpenType: "voucher", OpenId: id);
     public static ReconcileTarget Invoice(Guid id, bool sales) => new("trade", sales ? "Sales" : "Purchase", "invoice", id);
@@ -33,16 +37,19 @@ public sealed record ReconcileTarget(string Screen, string? Kind = null, string?
 
 /// <param name="Check">Phép đối chiếu, ghi hai vế theo thứ tự <paramref name="Left"/> rồi <paramref name="Right"/>.</param>
 /// <param name="Unit">Đơn vị tính của số lượng; trống là tiền hạch toán.</param>
-public sealed record ReconcileLine(ReconcileStatus Status, string Check, string Reference, DateOnly? Date, decimal? Left, decimal? Right, decimal? Difference, string? Unit, string Note, ReconcileTarget Target);
+/// <param name="Incident">Khóa sự cố: các dòng cùng khóa là một sai lệch của cùng một nguồn (ví dụ một chứng từ lệch ở hai tài khoản), chỉ đếm và cộng tiền một lần.</param>
+public sealed record ReconcileLine(ReconcileStatus Status, string Check, string Reference, DateOnly? Date, decimal? Left, decimal? Right, decimal? Difference, string? Unit, string Note, ReconcileTarget Target,
+    string? Incident = null);
 
 /// <param name="Count">Số dòng của mọi mức.</param>
 /// <param name="WrongCount">Số chứng từ hoặc đối tượng có dòng Chênh lệch; một chứng từ lệch nhiều dòng chỉ đếm một lần.</param>
-/// <param name="Amount">Tổng giá trị tuyệt đối của các dòng Chênh lệch tính bằng tiền.</param>
+/// <param name="Amount">Tổng giá trị tuyệt đối của các sự cố Chênh lệch tính bằng tiền: dòng không có khóa sự cố cộng trị tuyệt đối, các dòng cùng một sự cố chỉ cộng một lần số của sự cố.</param>
 /// <param name="PendingAmount">Tổng giá trị tuyệt đối của các dòng chờ xử lý, chuyển kỳ và cảnh báo tính bằng tiền.</param>
 /// <param name="CarryOverCount">Số dòng Chờ xử lý, chuyển kỳ trên đủ mọi dòng của mục (Lines có thể chỉ là phần đầu), để lọc và xuất không sót mục.</param>
 /// <param name="WarningCount">Số dòng Cảnh báo trên đủ mọi dòng của mục.</param>
+/// <param name="NetAmount">Chênh ròng của các sự cố Chênh lệch tính bằng tiền (vế trái trừ vế phải, có dấu); sai lệch ngược chiều giữa các sự cố không tự triệt tiêu ở <paramref name="Amount"/>.</param>
 public sealed record ReconcileItem(string Code, int Group, string Title, ReconcileStatus Status, int Count, int WrongCount, decimal Amount, decimal PendingAmount, string Detail, IReadOnlyList<ReconcileLine> Lines,
-    int CarryOverCount = 0, int WarningCount = 0);
+    int CarryOverCount = 0, int WarningCount = 0, decimal NetAmount = 0);
 
 public sealed record ReconcileReport(DateOnly From, DateOnly To, Guid? PeriodId, int? PeriodNo, int OverdueDays, int Matched, int CarryOver, int Warnings, int Differences, IReadOnlyList<ReconcileItem> Items);
 
@@ -75,6 +82,8 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
     {
         public List<ReconcileLine> Lines { get; } = [];
         public List<string> Notes { get; } = [];
+        /// <summary>Số tiền (trị tuyệt đối) và chênh ròng của từng sự cố có khóa <see cref="ReconcileLine.Incident"/>.</summary>
+        public Dictionary<string, (decimal Amount, decimal Net)> Incidents { get; } = [];
         public void Add(ReconcileStatus status, string check, string reference, DateOnly? date, decimal? left, decimal? right, string note, ReconcileTarget target, decimal? difference = null, string? unit = null)
             => Lines.Add(new(status, check, reference, date, left, right, difference ?? (left is { } l && right is { } r ? l - r : null), unit, note, target));
     }
@@ -152,10 +161,14 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
         try { await d.Run(scope, sheet); }
         catch (DomainException e) { sheet.Add(ReconcileStatus.Warning, "Chưa kiểm tra được", d.Title, null, null, null, $"Chưa kiểm tra hết mục này: {e.Message}", new(HomeOf(d.Code))); }
         var lines = sheet.Lines.OrderByDescending(l => l.Status).ThenBy(l => l.Difference is null).ThenBy(l => l.Check, StringComparer.Ordinal).ThenBy(l => l.Date).ThenBy(l => l.Reference, StringComparer.Ordinal).ToList();
-        decimal Sum(bool difference) => lines.Where(l => l.Unit is null && (l.Status == ReconcileStatus.Difference) == difference).Sum(l => Math.Abs(l.Difference ?? 0));
+        var money = lines.Where(l => l.Unit is null && l.Status == ReconcileStatus.Difference).ToList();
+        var incidents = money.Where(l => l.Incident is not null).Select(l => l.Incident!).Distinct().Select(k => sheet.Incidents.GetValueOrDefault(k)).ToList();
+        var amount = money.Where(l => l.Incident is null).Sum(l => Math.Abs(l.Difference ?? 0)) + incidents.Sum(i => i.Amount);
+        var net = money.Where(l => l.Incident is null).Sum(l => l.Difference ?? 0) + incidents.Sum(i => i.Net);
+        var pending = lines.Where(l => l.Unit is null && l.Status != ReconcileStatus.Difference).Sum(l => Math.Abs(l.Difference ?? 0));
         return new(d.Code, d.Group, d.Title, lines.Count == 0 ? ReconcileStatus.Matched : lines[0].Status, lines.Count,
-            lines.Where(l => l.Status == ReconcileStatus.Difference).Select(l => l.Target.OpenId?.ToString() ?? l.Reference).Distinct().Count(), Sum(true), Sum(false), string.Join(" ", sheet.Notes), lines,
-            lines.Count(l => l.Status == ReconcileStatus.CarryOver), lines.Count(l => l.Status == ReconcileStatus.Warning));
+            lines.Where(l => l.Status == ReconcileStatus.Difference).Select(l => l.Incident ?? l.Target.OpenId?.ToString() ?? l.Reference).Distinct().Count(), amount, pending, string.Join(" ", sheet.Notes), lines,
+            lines.Count(l => l.Status == ReconcileStatus.CarryOver), lines.Count(l => l.Status == ReconcileStatus.Warning), net);
     }
 
     private static string HomeOf(string code) => code switch

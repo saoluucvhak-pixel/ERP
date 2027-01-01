@@ -84,22 +84,22 @@ export function ReconciliationView() {
           {FILTERS.map(f => <button key={f.key} className={v.filter === f.key ? 'primary' : ''} aria-pressed={v.filter === f.key} onClick={() => change({ filter: f.key })}>{f.label} ({items.filter(i => visible(i, f.key)).length})</button>)}
         </div>
         <div className="scroll"><table className="grid">
-          <thead><tr><th>Kết quả</th><th>Mục đối chiếu</th><th className="num" title="Mỗi chứng từ, đối tượng có chênh lệch đếm một lần">Chứng từ lệch</th><th className="num">Tổng số dòng</th><th className="num">Tiền chênh lệch</th><th className="num">Chờ xử lý, cảnh báo</th><th>Số liệu đã so</th></tr></thead>
+          <thead><tr><th>Kết quả</th><th>Mục đối chiếu</th><th className="num" title="Mỗi chứng từ, đối tượng có chênh lệch đếm một lần">Chứng từ lệch</th><th className="num">Tổng số dòng</th><th className="num" title="Mỗi sự cố cộng một lần theo trị tuyệt đối: đổi tài khoản 25 triệu là 25 triệu, không phải 50">Tiền chênh lệch</th><th className="num" title="Vế thứ nhất trừ vế thứ hai, có dấu; sai lệch ngược chiều giữa các sự cố có thể bù nhau ở đây nhưng không bù ở cột Tiền chênh lệch">Chênh ròng</th><th className="num">Chờ xử lý, cảnh báo</th><th>Số liệu đã so</th></tr></thead>
           <tbody>
             {shown.map((i, n) => {
               const open = v.open.includes(i.code) && i.count > 0
               return <Fragment key={i.code}>
-                {i.group !== shown[n - 1]?.group && <tr><th colSpan={7} style={{ textAlign: 'left' }}>{GROUP_VI[i.group]}</th></tr>}
+                {i.group !== shown[n - 1]?.group && <tr><th colSpan={8} style={{ textAlign: 'left' }}>{GROUP_VI[i.group]}</th></tr>}
                 <tr style={{ cursor: i.count > 0 ? 'pointer' : undefined }} onClick={() => i.count > 0 && toggle(i.code)}>
                   <td style={{ color: STATUS_COLOR[i.status], fontWeight: 600 }}>{STATUS_VI[i.status]}</td>
                   <td style={{ whiteSpace: 'normal', minWidth: 200 }}>{i.count > 0 ? <button className="link" aria-expanded={open} onClick={e => { e.stopPropagation(); toggle(i.code) }}>{open ? '▾' : '▸'} {i.title}</button> : i.title}</td>
-                  <td className="num">{i.wrongCount > 0 ? <b>{i.wrongCount}</b> : 0}</td><td className="num">{i.count}</td><td className="num">{formatMoney(i.amount)}</td><td className="num">{formatMoney(i.pendingAmount)}</td>
+                  <td className="num">{i.wrongCount > 0 ? <b>{i.wrongCount}</b> : 0}</td><td className="num">{i.count}</td><td className="num">{formatMoney(i.amount)}</td><td className="num">{formatMoney(i.netAmount ?? '0')}</td><td className="num">{formatMoney(i.pendingAmount)}</td>
                   <td className="muted" style={{ whiteSpace: 'normal', minWidth: 200 }}>{i.detail}</td>
                 </tr>
-                {open && <tr><td colSpan={7} style={{ whiteSpace: 'normal' }}><Lines item={i} filter={v.filter} range={range} busy={busy} onMore={() => loadItem(i.code)} /></td></tr>}
+                {open && <tr><td colSpan={8} style={{ whiteSpace: 'normal' }}><Lines item={i} filter={v.filter} range={range} busy={busy} onMore={() => loadItem(i.code)} /></td></tr>}
               </Fragment>
             })}
-            {shown.length === 0 && <tr><td colSpan={7} className="muted">Không có mục nào thuộc nhóm này.</td></tr>}
+            {shown.length === 0 && <tr><td colSpan={8} className="muted">Không có mục nào thuộc nhóm này.</td></tr>}
           </tbody>
         </table></div>
       </>}
