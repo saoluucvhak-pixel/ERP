@@ -253,8 +253,10 @@ export function buildReport(sheetName: string, columns: Column[], rows: Cell[][]
     extra.reduce((sum, s) => sum + countText(s.columns, s.rows), 0)
   // Không đủ chỗ cho phần đầu và dòng cộng trên một trang thì trang trình bày chỉ liệt kê phạm vi, số liệu ở các trang dữ liệu.
   const split = pieces.length > 1 || rows.length + 40 > MAX_ROWS
+  const secondary = extra.reduce((sum, s) => sum + s.rows.length, 0)
   const notes = [
-    ...(info.sections ?? []).flatMap(s => (s.totals ?? []).map(row => s.name + ' — ' + row.map((v, i) => v == null || v === '' ? '' : s.columns[i]?.numeric ? s.columns[i].header + ' ' + v : v).filter(Boolean).join(' · '))),`Số dòng: ${rows.length}${info.at ? `. Tạo lúc ${info.at}` : ''}`,
+    ...(info.sections ?? []).flatMap(s => (s.totals ?? []).map(row => s.name + ' — ' + row.map((v, i) => v == null || v === '' ? '' : s.columns[i]?.numeric ? s.columns[i].header + ' ' + v : v).filter(Boolean).join(' · '))),
+    `Số dòng: ${rows.length + secondary}${secondary ? ` (${rows.length} chính, ${secondary} phụ)` : ''}${info.at ? `. Tạo lúc ${info.at}` : ''}`,
     ...(rounded ? [`${rounded} ô có hơn 15 chữ số có nghĩa được ghi nguyên văn dạng chữ, vì Excel chỉ giữ 15 chữ số; các ô này không vào phép cộng của Excel.`] : []),
     ...(split ? pieces.map((p, i) => `${names[i]}: dòng ${i * chunk + 1} đến ${i * chunk + p.length}`) : []),
     ...(extra.length ? [`Bảng phụ ở các trang: ${extra.map((s, i) => `${extraNames[i]} (${s.rows.length} dòng)`).join(', ')}`] : [])]

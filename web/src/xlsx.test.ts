@@ -168,3 +168,10 @@ test('ERP31: giữ mã, dữ liệu phân tích không cộng cha, tổng phụ 
   assert.doesNotMatch(f.get(DATA)!, /Cha/)
   for (const key of [DATA, SHOWN, 'xl/worksheets/sheet3.xml']) assert.match(f.get(key)!, /2026-03-01/)
 })
+
+test('ERP32: báo đúng một dòng ngoại lệ dù bảng chính trống', () => {
+  const columns = [{ header: 'Mã' }]
+  const f = parts(buildReport('FX', columns, [], { ...INFO, sections: [{ name: 'Cần xem lại', columns, rows: [['PB1']] }] }))
+  assert.match(f.get(SHOWN)!, /Số dòng: 1 \(0 chính, 1 phụ\)/)
+  assert.match(f.get('xl/worksheets/sheet3.xml')!, /PB1/)
+})

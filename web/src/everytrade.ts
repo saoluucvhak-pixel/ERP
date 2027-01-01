@@ -1,5 +1,5 @@
 import { get } from './api'
-import { loadEveryPage } from './exportfile'
+import { loadEveryPage } from './versionedPages'
 
 type Page<T> = { items: T[]; total: number }
 const query = (where: Record<string, string>, skip: number, take: number) => new URLSearchParams({ ...where, page: String(skip / take + 1), pageSize: String(take) })

@@ -301,7 +301,11 @@ function OrderDetail({ order: o, centers, items, busy, act, ask, onError, dirtyR
           subtitle={o.number + ' · ' + o.itemCode + (sheet.quantityIsActual ? ' · Đã chốt' : ' · Tạm tính')}
           columns={[{ header: 'Khoản mục' }, { header: 'Số tiền', numeric: true }]}
           rows={[['Nguyên vật liệu', sheet.materialCost], ['Nhân công', sheet.laborCost], ['Máy và chi phí chung', sheet.overheadCost], ['Phế liệu thu hồi', sheet.scrapRecovery && sheet.scrapRecovery !== '0' ? '-' + sheet.scrapRecovery : '0']]}
-          totals={[[ 'Tổng cộng', sheet.totalCost ]]} />
+          totals={[[ 'Tổng cộng', sheet.totalCost ]]}
+          sections={[{ name: 'Giá thành đơn vị', columns: [{ header: 'Sản lượng', numeric: true }, { header: 'ĐVT' }, { header: 'Giá thành đơn vị', numeric: true }],
+            rows: [[String(sheet.quantity), o.unit, sheet.unitCost]] },
+          { name: 'Định mức và thực tế', columns: [{ header: 'Mã' }, { header: 'Vật tư' }, { header: 'ĐVT' }, { header: 'Định mức', numeric: true }, { header: 'Thực tế', numeric: true }, { header: 'Chênh lệch', numeric: true }, { header: 'Chi phí', numeric: true }],
+            rows: sheet.materials.filter(m => m.issuedQuantity !== '0' || m.standardQuantity !== '0').map(m => [m.code, m.name, m.unit, m.standardQuantity, m.issuedQuantity, m.variance, m.cost]) }].filter(s => s.rows.length)} />
         <table className="grid"><thead><tr><th>Khoản mục</th><th className="num">Số tiền</th></tr></thead>
           <tbody>
             <tr><td>Nguyên vật liệu trực tiếp</td><td className="num">{formatMoney(sheet.materialCost)}</td></tr>

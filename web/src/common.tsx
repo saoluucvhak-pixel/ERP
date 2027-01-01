@@ -88,9 +88,14 @@ export function ExportButton({ fileName, sheet, columns, rows, dataRows, disable
     const head = await post<{ companyCode: string; companyName: string; taxCode: string | null; functionalCurrency: string }>('/exports', { fileName, sheet, rows: d.rows.length + (d.sections ?? sections ?? []).reduce((n, s) => n + s.rows.length, 0), sensitive })
     const file = exportFileName(head.companyCode, fileName, status)
     downloadReport(file, sheet, columns, d.rows, { company: company ?? head.companyName, taxCode: head.taxCode, dataRows, title: name, subtitle: period + (showCurrency || (form && formParts(form).money) ? ` · Đơn vị tính: ${head.functionalCurrency}` : ''), warnings: [...(warnings ?? []), ...(d.warnings ?? [])], totals: d.totals, signers: d.unsigned ? [] : form ? BOOK_SIGNERS.map(s => s.title) : ['Người lập biểu', 'Kế toán trưởng', 'Giám đốc'], form: form ?? undefined, at: new Date().toLocaleString('vi-VN'), sections: d.sections ?? sections, after })
-    setInfo(`Đã tạo ${file}.xlsx, ${d.rows.length} dòng.`)
+    const extra = (d.sections ?? sections ?? []).reduce((sum, s) => sum + s.rows.length, 0)
+    setInfo(`Đã tạo ${file}.xlsx, ${d.rows.length + extra} dòng${extra ? ` (${d.rows.length} chính, ${extra} phụ)` : ''}.`)
   }, { exclusive: true })
-  const print = () => run(async () => { setInfo(''); setPrinting(load ? await load() : { rows, totals }) }, { exclusive: true })
+  const print = () => run(async () => {
+    setInfo('')
+    const d = load ? await load() : { rows, totals }
+    setPrinting(fetchRows && !load ? { ...d, unsigned: true, warnings: ['Bản xem trước theo dữ liệu trên màn hình. Hãy kiểm tra lại trước khi phát hành.'] } : d)
+  }, { exclusive: true })
   return <>
     {canExport && <button disabled={disabled || busy || n === 0} onClick={exportXlsx}>Xuất Excel{what}</button>}
     <button disabled={disabled || busy || n === 0} onClick={print} title="In bản có tên công ty, tiêu đề, chỗ ký">In{what}</button>

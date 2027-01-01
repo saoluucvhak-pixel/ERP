@@ -321,6 +321,14 @@ public static class Endpoints
 
         // ---- data export ----
         // Xin phép + ghi nhật ký trước khi trình duyệt dựng tệp Excel: quyền data.export do máy chủ quyết định, không chỉ ẩn nút (SEC-02).
+        // Mốc nhật ký cùng công ty. Chỉ trả định danh, không trả nội dung nhật ký.
+        api.MapGet("/exports/version", async (HttpContext http, HakDbContext db) =>
+        {
+            var ctx = await http.SessionAsync();
+            var last = await db.AuditLogs.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId)
+                .OrderByDescending(x => x.Seq).Select(x => x.Id).FirstOrDefaultAsync();
+            return Results.Ok(new { version = $"{ctx.CompanyId:N}/{ctx.UserId:N}/{last:N}" });
+        });
         api.MapPost("/exports", async (HttpContext http, DataExportRequest r, DataExportService s) =>
             Results.Ok(await s.AuthorizeAsync(await http.SessionAsync(), r.FileName, r.Sheet, r.Rows, r.Sensitive)));
 
