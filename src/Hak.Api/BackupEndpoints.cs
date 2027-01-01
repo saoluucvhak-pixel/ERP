@@ -3,6 +3,7 @@ using Hak.Application.Backup;
 namespace Hak.Api;
 
 public sealed record BackupRequest(string Passphrase, string? Note);
+public sealed record BackupPinRequest(string FileName, bool Pinned, string? Reason);
 /// <summary>RescueReason (ERP 24, chỉ cho /restore): gói có CSDL đạt nhưng hồ sơ đính kèm chưa đủ thì cứu riêng CSDL ra vùng cách ly, bắt buộc ghi lý do.</summary>
 public sealed record BackupCheckRequest(string FileName, string Passphrase, string? RescueReason = null);
 
@@ -38,6 +39,21 @@ public static class BackupEndpoints
             Results.Ok(await s.VerifyAsync((await http.AuthAsync()).User.Id, r.FileName, r.Passphrase)));
         api.MapPost("/restore", async (HttpContext http, BackupCheckRequest r, BackupService s) =>
             Results.Ok(await s.VerifyAsync((await http.AuthAsync()).User.Id, r.FileName, r.Passphrase, restore: true, rescueReason: r.RescueReason)));
+        // Ghim bản trước khóa sổ, nâng cấp: không bao giờ tự dọn (ERP 24).
+        api.MapPost("/pin", async (HttpContext http, BackupPinRequest r, BackupService s) =>
+        {
+            await s.PinAsync((await http.AuthAsync()).User.Id, r.FileName, r.Pinned, r.Reason);
+            return Results.NoContent();
+        });
+        // Xem trước danh sách dọn và lý do, không xóa gì.
+        api.MapGet("/prune-preview", async (HttpContext http, AutoBackupWorker w, BackupService s) =>
+        {
+            var user = (await http.AuthAsync()).User.Id;
+            await s.RequireSystemAdminAsync(user);
+            return Results.Ok(await w.PrunePreviewAsync(user));
+        });
+        // Kiểm kê thư mục sao lưu: số bản, vùng tạm, bản phục hồi đã bàn giao, chỗ trống.
+        api.MapGet("/storage", async (HttpContext http, BackupService s) => Results.Ok(await s.StorageAsync((await http.AuthAsync()).User.Id)));
         // Nguyên nhân của lần kiểm tra gần nhất, theo trang (ERP 24).
         api.MapGet("/issues", async (HttpContext http, string file, int? skip, int? take, BackupService s) =>
         {

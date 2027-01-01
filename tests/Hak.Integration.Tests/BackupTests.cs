@@ -79,13 +79,15 @@ public class BackupTests
             Assert.Equal(new FileInfo(file).Length, new FileInfo(Path.Combine(copy, st.LastFile!)).Length);   // bản chép ngoài máy giống hệt
             Assert.True((await new BackupService(s.Db, s.Audit, h.Clock, options).VerifyAsync(h.AdminId, st.LastFile!, Pass)).IsValid);
 
-            // Dọn bản cũ: quá KeepDays vẫn giữ 7 bản mới nhất.
+            // Dọn bản cũ: quá KeepDays vẫn giữ 7 bản mới nhất. ERP 24: tuổi theo giờ tạo trong phần đầu tệp, nguồn lịch do hệ thống ghi (không theo tên, giờ ghi tệp).
+            var now = h.Clock.UtcNow;
+            var svcOld = new BackupService(s.Db, s.Audit, h.Clock, options);
             for (var i = 0; i < 9; i++)
             {
-                var old = Path.Combine(dir, $"hak-backup-2025010{i + 1}-000000.hakbk");
-                File.Copy(file, old); File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-40));
+                h.Clock.UtcNow = now.AddDays(-40 + i);
+                await svcOld.CreateScheduledAsync(h.AdminId, Pass);
             }
-            h.Clock.UtcNow = h.Clock.UtcNow.AddDays(1);                        // ngày hôm sau (tên tệp theo đồng hồ nghiệp vụ)
+            h.Clock.UtcNow = now.AddDays(1);                        // ngày hôm sau
             await w.RunOnceAsync();
             Assert.Null(st.LastError);
             var kept = Directory.GetFiles(dir, "*.hakbk");

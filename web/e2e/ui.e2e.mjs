@@ -526,7 +526,7 @@ test('Sao lưu tự động: quản trị bật trên màn hình, chạy thử t
   await page.getByRole('button', { name: 'Chạy thử ngay', exact: true }).click()
   await visible(page, 'text=Đã sao lưu và kiểm tra hak-backup-')
   if (process.env.E2E_SHOT) await page.locator('section', { hasText: 'Sao lưu / khôi phục' }).screenshot({ path: process.env.E2E_SHOT })
-  const files = readdirSync(copy)
+  const files = readdirSync(copy).filter(f => f.endsWith('.hakbk'))   // nơi chép còn có tệp đánh dấu .hak-copy-target.json
   assert.equal(files.length, 1); assert.match(files[0], /^hak-backup-.*\.hakbk$/)
   await page.close()
   await assert.rejects(call('PUT', '/admin/backups/auto-config', { enabled: false, time: '21:15', keepDays: 30 }, await ctx.login('ktt')), /403/)

@@ -210,7 +210,7 @@ public sealed class BackupIntegrityTests : IDisposable
         var ex = await Assert.ThrowsAsync<DomainException>(() => svc.CreateAsync(h.AdminId, Pass));
         Assert.Equal(ErrorCodes.BackupInvalid, ex.Code);
         Assert.Empty(Directory.GetFiles(Dir, "*.hakbk"));
-        Assert.Empty(Directory.GetFiles(Dir, ".*").Select(Path.GetFileName));
+        Assert.DoesNotContain(Directory.GetFiles(Dir, ".*").Select(Path.GetFileName), n => n != ".hak-create.lock");
     }
 
     [Fact]

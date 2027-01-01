@@ -122,7 +122,7 @@ public sealed class AutoBackupTests : IDisposable
         await w.RunOnceAsync();
         Assert.Null(st.LastError); Assert.True(st.LastCopyOk);
         var only = Assert.Single(Directory.GetFiles(Dir, "*.hakbk"));
-        Assert.Equal(await File.ReadAllBytesAsync(only), await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(Copy))));
+        Assert.Equal(await File.ReadAllBytesAsync(only), await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(Copy, "*.hakbk"))));
     }
 
     [Fact]
@@ -140,7 +140,8 @@ public sealed class AutoBackupTests : IDisposable
             Assert.Null(st.LastError);
             foreach (var f in Directory.GetFiles(Dir, "*.hakbk")) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-40));
         }
-        await w.RunOnceAsync(force: true);   // cùng giây với lần trước: lỗi, không xóa gì thêm
+        await w.RunOnceAsync(force: true);   // cùng giây với lần trước: tên mang mã riêng nên vẫn tạo được (ERP 24)
+        Assert.Null(st.LastError);
         var left = Directory.GetFiles(Dir, "*.hakbk").Select(Path.GetFileName).ToList();
         Assert.Contains(manual.FileName, left);
         Assert.Equal(8, left.Count);   // 7 bản tự động mới nhất + bản làm tay
@@ -159,7 +160,7 @@ public sealed class AutoBackupTests : IDisposable
         Assert.Contains("nhật ký", st.LastError);
         Assert.Null(st.LastSuccessUtc);
         Assert.Single(Directory.GetFiles(Dir, "*.hakbk"));     // giữ bản mới nhất để còn dữ liệu, không dồn đống
-        Assert.Empty(Directory.GetFiles(Copy));
+        Assert.Empty(Directory.GetFiles(Copy, "*.hakbk"));
     }
 
     [Fact]
@@ -246,6 +247,6 @@ public sealed class AutoBackupTests : IDisposable
         await using var q = new Npgsql.NpgsqlCommand("select count(*) from pg_database where starts_with(datname, @p) and datname <> @live", conn);
         q.Parameters.AddWithValue("p", live[..35]); q.Parameters.AddWithValue("live", live);
         Assert.Equal(0L, await q.ExecuteScalarAsync());
-        Assert.Empty(Directory.GetFiles(Dir, ".*"));   // không còn tệp tạm chưa mã hóa
+        Assert.DoesNotContain(Directory.GetFiles(Dir, ".*").Select(Path.GetFileName), n => n != ".hak-create.lock");   // không còn tệp tạm chưa mã hóa (tệp khóa không chứa dữ liệu)
     }
 }
