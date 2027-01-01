@@ -23,6 +23,18 @@ public partial class TradeTests
         return (doc, insp);
     }
 
+    /// <summary>
+    /// Dựng dữ liệu cũ: trước ERP 22 biên bản của phiếu QC đã ghi sổ hủy được (nay bị chặn, phải lập hậu kiểm). Ghi đúng như bản cũ đã ghi
+    /// (cờ hủy, lý do, nhật ký goods_inspection.cancel) để báo cáo đối chiếu còn nhận ra dữ liệu lịch sử.
+    /// </summary>
+    private static async Task LegacyCancelAsync(Fx fx, Guid inspectionId, string reason)
+    {
+        var bb = await fx.S.Db.GoodsInspections.SingleAsync(i => i.Id == inspectionId);
+        bb.IsCancelled = true; bb.CancelReason = reason; bb.RowVersion++;
+        await fx.S.Audit.AppendAsync(bb.CompanyId, fx.H.Preparer, "goods_inspection.cancel", "goods_inspection", bb.Id.ToString(), new { bb.Number, reason }, bb.RowVersion);
+        await fx.S.Db.SaveChangesAsync();
+    }
+
     [Fact]
     public async Task R22_QcAudit_CancelledAndReplacedAfterPosting_AreListed_AndNothingChanges()
     {
@@ -33,7 +45,7 @@ public partial class TradeTests
 
         // Ca của rà soát (P1): hủy biên bản đạt 100 sau ghi sổ, lập biên bản đạt 0. Phiếu vẫn Đã ghi sổ; danh sách nêu cả hai.
         var first = fx.S.Db.GoodsInspections.Single(i => i.StockDocumentId == doc.Id && !i.IsCancelled);
-        await insp.CancelAsync(fx.H.Preparer, first.Id, "Thử thay kết quả");
+        await LegacyCancelAsync(fx, first.Id, "Thử thay kết quả");
         var rows = await audit.ListAsync(fx.H.Auditor);
         Assert.Equal([QcAuditIssue.CancelledAfterPosting, QcAuditIssue.Missing], rows.Select(r => r.Issue));
         Assert.All(rows, r => Assert.True(r.RuleKnown));
@@ -54,11 +66,11 @@ public partial class TradeTests
         var early = await fx.S.Stock.CreateDocumentAsync(fx.H.Preparer, new StockDocumentInput(StockDocumentType.Receipt, fx.Wh, D(3, 1), D(3, 1), "Nhập trước khi bật",
             [new StockLineInput(fx.Add, 10, 500_000, fx.A("GRNI"))], PartnerId: fx.H.Partner["NCC01"]));
         await fx.S.Stock.PostDocumentAsync(fx.H.Approver, early.Id);
-        var (doc, insp) = await PostedQcReceiptAsync(fx);
+        var (doc, _) = await PostedQcReceiptAsync(fx);
         Assert.Empty(await audit.ListAsync(fx.H.Auditor));
         // Tắt bắt buộc rồi hủy biên bản của phiếu ghi khi đang bắt buộc: vẫn nêu (quy định lúc ghi là bắt buộc).
         await fx.S.Stock.SetItemRequiresQcAsync(fx.H.Admin, fx.Add, false);
-        await insp.CancelAsync(fx.H.Preparer, fx.S.Db.GoodsInspections.Single(i => i.StockDocumentId == doc.Id && !i.IsCancelled).Id, "Thử");
+        await LegacyCancelAsync(fx, fx.S.Db.GoodsInspections.Single(i => i.StockDocumentId == doc.Id && !i.IsCancelled).Id, "Thử");
         var rows = await audit.ListAsync(fx.H.Auditor);
         Assert.All(rows, r => Assert.Equal(doc.Id, r.StockDocumentId));
         Assert.Contains(rows, r => r.Issue == QcAuditIssue.Missing);
