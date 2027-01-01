@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, put, type Account } from './api'
 import { askConfirm } from './ask'
-import { AccountSelect, ErrorBox } from './common'
+import { AccountSelect, ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
-import { addMoney, formatDate, formatMoney, parseMoney } from './money'
+import { addMoney, formatDate, formatMoney, formatMonth, parseMoney } from './money'
 import { QtyInput } from './QtyInput'
 import { CostCenterSelect } from './CostCenterSelect'
 import { useCostCenters } from './costcenters'
@@ -13,7 +13,9 @@ import { useCostCenters } from './costcenters'
 interface SplitView { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; percent: string; effectiveFrom: string; costCenterId?: string | null; costCenterCode?: string | null }
 /** Máy chủ trả lời: đặt tỷ lệ từ ngày này thì bộ nào bị thay, bộ nào đã đặt cho ngày sau còn giữ. */
 interface Plan { from: string; until: string | null; replaced: SplitView[]; kept: SplitView[] }
-interface Row { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; amount: string }
+interface Row { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; amount: string; costCenterCode?: string | null; centerKnown?: boolean }
+interface DetailRow { assetCode: string; assetName: string; group: string; periodStart: string; postingDate: string; isDisposal: boolean; accountCode: string; label: string | null; costCenterCode: string | null; centerKnown: boolean; amount: string; voucherId: string | null; voucherNumber: string | null }
+const centerText = (r: { costCenterCode?: string | null; centerKnown?: boolean }) => r.centerKnown === false ? 'chưa xác định' : r.costCenterCode ?? ''
 interface Draft { accountId: string; label: string; percent: string; centerId: string }
 
 /** Tổng tỷ lệ bằng chuỗi/BigInt-an toàn: tính theo đơn vị 1/10000 %, không dùng float. */
@@ -99,16 +101,28 @@ export function ExpenseAllocationReport() {
   const [rows, setRows] = useState<Row[]>([])
   const { error, run } = useAction()
   useEffect(() => { if (f.from && f.to) run(async () => setRows(await get<Row[]>(`/assets/expense-allocation?from=${f.from}&to=${f.to}`))) }, [run, f.from, f.to])
+  const [detail, setDetail] = useState<{ owner: string; rows: DetailRow[] } | null>(null)
+  const range = `from=${f.from}&to=${f.to}`
   const total = addMoney(rows.map(r => r.amount))
+  const shownDetail = detail?.owner === range ? detail.rows : null
   return (
     <section className="panel" data-section="expense" aria-label="Chi phí theo bộ phận">
       <h3>Chi phí khấu hao, phân bổ theo bộ phận <span className="muted">· theo ngày ghi sổ (cuối kỳ chạy khấu hao hoặc ngày ghi giảm), không tính kỳ đã hủy</span></h3>
       <SmartFilter label="Lọc chi phí theo bộ phận" dateLabel="ngày ghi sổ" state={f} patch={pf} clear={cf} shown={rows.length} total={rows.length} noSearch />
       <ErrorBox error={error} />
-      <table className="grid"><thead><tr><th>Tài khoản chi phí</th><th>Bộ phận</th><th className="num">Số tiền</th></tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}><td>{r.accountCode} – {r.accountName}</td><td>{r.label ?? ''}</td><td className="num">{formatMoney(r.amount)}</td></tr>)}
-          {rows.length === 0 && <tr><td colSpan={3} className="muted">Chưa có khấu hao, phân bổ trong khoảng ngày này.</td></tr>}
-          {rows.length > 0 && <tr><td colSpan={2}><b>Cộng</b></td><td className="num"><b>{formatMoney(total)}</b></td></tr>}</tbody></table>
+      <table className="grid"><thead><tr><th>Tài khoản chi phí</th><th>Bộ phận</th><th>Trung tâm chi phí</th><th className="num">Số tiền</th></tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i}><td>{r.accountCode} – {r.accountName}</td><td>{r.label ?? ''}</td><td>{centerText(r)}</td><td className="num">{formatMoney(r.amount)}</td></tr>)}
+          {rows.length === 0 && <tr><td colSpan={4} className="muted">Chưa có khấu hao, phân bổ trong khoảng ngày này.</td></tr>}
+          {rows.length > 0 && <tr><td colSpan={3}><b>Cộng</b></td><td className="num"><b>{formatMoney(total)}</b></td></tr>}</tbody></table>
+      <div className="toolbar">
+        <button disabled={!f.from || !f.to} onClick={() => run(async () => setDetail({ owner: range, rows: await get<DetailRow[]>(`/assets/expense-allocation/detail?from=${f.from}&to=${f.to}`) }))}>Chi tiết theo thẻ</button>
+        {shownDetail && <ExportButton fileName={`Chi_phi_theo_the_${f.from}_${f.to}`} sheet="Chi tiết theo thẻ" title="Chi phí khấu hao, phân bổ theo thẻ" subtitle={`Từ ${formatDate(f.from)} đến ${formatDate(f.to)}`}
+          columns={[{ header: 'Mã thẻ' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Kỳ' }, { header: 'Ngày ghi sổ' }, { header: 'TK' }, { header: 'Bộ phận' }, { header: 'Trung tâm' }, { header: 'Số tiền', numeric: true }, { header: 'Chứng từ' }]}
+          rows={shownDetail.map(r => [r.assetCode, r.assetName, r.group, formatMonth(r.periodStart), r.postingDate, r.accountCode, r.label, centerText(r), r.amount, r.voucherNumber])}
+          totals={[['Cộng', null, null, null, null, null, null, null, addMoney(shownDetail.map(r => r.amount)), null]]} />}
+      </div>
+      {shownDetail && <div className="scroll"><table className="grid" aria-label="Chi phí chi tiết theo thẻ"><thead><tr><th>Mã thẻ</th><th>Tên</th><th>Loại</th><th>Kỳ</th><th>Ngày ghi sổ</th><th>TK</th><th>Bộ phận</th><th>Trung tâm</th><th className="num">Số tiền</th><th>Chứng từ</th></tr></thead>
+        <tbody>{shownDetail.map((r, i) => <tr key={i}><td>{r.assetCode}</td><td>{r.assetName}</td><td>{r.group}</td><td>{formatMonth(r.periodStart)}{r.isDisposal ? ' · ghi giảm' : ''}</td><td>{formatDate(r.postingDate)}</td><td>{r.accountCode}</td><td>{r.label ?? ''}</td><td>{centerText(r)}</td><td className="num">{formatMoney(r.amount)}</td><td>{r.voucherNumber ?? ''}</td></tr>)}</tbody></table></div>}
     </section>
   )
 }

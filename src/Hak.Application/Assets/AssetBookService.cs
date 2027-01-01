@@ -72,7 +72,9 @@ public sealed class AssetBookService(HakDbContext db)
     {
         ctx.Require(Permissions.ReportView);
         var (from, end) = await YearAsync(ctx, asOf);
-        var cards = await CardsAsync(ctx, from, asOf, a => a.Class == AssetClass.FixedAsset || a.AllocationKind != AllocationKind.Prepaid);
+        // Loại, số lượng, đơn vị lấy đúng phiên bản tại ngày xem sổ, không lấy theo thẻ hôm nay.
+        var info = await AssetService.InfoAsync(db, ctx.CompanyId);
+        var cards = await CardsAsync(ctx, from, asOf, a => a.Class == AssetClass.FixedAsset || info.At(a, asOf).AllocationKind != AllocationKind.Prepaid);
         var stays = (await db.AssetAssignments.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.StartDate <= asOf).ToListAsync()).ToLookup(x => x.AssetId);
         var rows = new List<AssetLocationRow>();
         var unassigned = 0;
@@ -88,13 +90,14 @@ public sealed class AssetBookService(HakDbContext db)
                 places.Add((x, null));
             }
             if (places.Count == 0 && c.Disposal is null) unassigned++;
-            decimal? quantity = a.Class == AssetClass.FixedAsset ? 1 : a.Quantity;
+            var then = info.At(a, asOf);
+            decimal? quantity = a.Class == AssetClass.FixedAsset ? 1 : then.Quantity;
             var amount = c.Cost;
             foreach (var (stay, next) in places)
             {
                 var left = next?.StartDate ?? c.Disposal?.Date;
                 if (left < from) continue;
-                rows.Add(new AssetLocationRow(stay.Department, a.Id, a.Class, a.Code, a.Name, a.Specs, a.QuantityUnit, stay.DocumentNo, stay.StartDate, quantity,
+                rows.Add(new AssetLocationRow(stay.Department, a.Id, a.Class, a.Code, a.Name, a.Specs, then.QuantityUnit, stay.DocumentNo, stay.StartDate, quantity,
                     quantity is { } q ? MoneyMath.Round(amount / q, MoneyMath.StorageScale) : null, amount,
                     next is null ? c.Disposal?.Number : next.DocumentNo, left, next is null ? c.Disposal?.Reason : $"Điều chuyển sang {next.Department}", stay.Note));
             }

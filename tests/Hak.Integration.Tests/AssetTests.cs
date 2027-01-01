@@ -475,8 +475,9 @@ public partial class AssetTests
         await s.Assets.RunAsync(h.Approver, feb);
         Assert.Equal((300_000m, 700_000m), (await Of("Xưởng", 2), await Of("Văn phòng", 2)));
 
-        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Assets.SetAllocationInfoAsync(h.Preparer, t.Id, new(AllocationKind.Tool, 5, "bộ", "HD01"))));
-        await s.Assets.SetAllocationInfoAsync(h.Preparer, t.Id, new(AllocationKind.Tool, 5, "bộ"));
+        AllocationChange Fix() => new(Correction: true, Reason: "Bổ sung phân loại", RowVersion: s.Db.LongTermAssets.AsNoTracking().Single(a => a.Id == t.Id).RowVersion);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Assets.SetAllocationInfoAsync(h.Approver, t.Id, new(AllocationKind.Tool, 5, "bộ", "HD01"), Fix())));
+        await s.Assets.SetAllocationInfoAsync(h.Approver, t.Id, new(AllocationKind.Tool, 5, "bộ"), Fix());
         var row = Assert.Single(await s.Assets.RegisterAsync(h.Auditor, new(2026, 3, 1)));
         Assert.Equal((AllocationKind.Tool, 5m, "bộ", 10_000_000m), (row.Kind!.Value, row.Quantity!.Value, row.QuantityUnit, row.NetBookValue));
     }

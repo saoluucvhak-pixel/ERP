@@ -37,7 +37,7 @@ interface RegisterRow {
   method?: 'StraightLine' | 'TimeBased' | 'UnitsOfProduction' | 'DecliningBalance'; frequency?: 'Monthly' | 'Quarterly' | 'Yearly'; totalUnits?: string | null; unitName?: string | null; scheduleEndDate?: string | null
   id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; status: 'Draft' | 'Active' | 'Disposed' | 'Cancelled'
   assetAccountCode: string; inServiceDate: string; scheduleStartDate: string; usefulLifeMonths: number; originalCost: string; accumulated: string; netBookValue: string; disposalDate: string | null
-  kind?: 'Tool' | 'Prepaid' | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null; parentAssetId?: string | null; sourceRepairId?: string | null
+  kind?: 'Tool' | 'Prepaid' | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null; parentAssetId?: string | null; sourceRepairId?: string | null; rowVersion?: number
 }
 /** Phiếu sửa chữa đã đóng mà thẻ phân bổ đại tu hoặc lần nâng cấp lập từ đó. */
 interface SourceRepair { id: string; number: string; assetId: string; assetCode: string; description: string }
@@ -94,6 +94,7 @@ export function AssetsView({ kind }: { kind: CardKind }) {
   const [improving, setImproving] = useState<{ assetId: string; repairId?: string } | null>(null)
   const [suspending, setSuspending] = useState<RegisterRow | null>(null)
   const [care, setCare] = useState<Record<string, CareRow>>({})
+  const [review, setReview] = useState<{ assetId: string; code: string; name: string; issues: string[] }[]>([])
   const [creating, setCreating] = useState<{ request?: CardRequest; repair?: SourceRepair } | null>(() => wantsNew() && !source ? {} : null)
   const [disposing, setDisposing] = useState<RegisterRow | null>(null)
   const [info, setInfo] = useState<Info>(null)
@@ -104,6 +105,7 @@ export function AssetsView({ kind }: { kind: CardKind }) {
 
   const load = useCallback(() => run(async () => {
     await fetchRows(() => get<RegisterRow[]>(`/assets?asOf=${asOf}`))
+    if (kind !== 'FixedAsset') setReview(await get<typeof review>('/assets/info-review'))
     if (kind !== 'Prepaid') setCare(Object.fromEntries((await get<CareRow[]>('/assets/care')).map(c => [c.assetId, c])))
     if (book) await fetchBook(() => get<RegisterRow[]>(`/assets/book?asOf=${asOf}`))
   }), [run, fetchRows, fetchBook, asOf, book, kind])
@@ -158,6 +160,8 @@ export function AssetsView({ kind }: { kind: CardKind }) {
       </div>
       <p className="muted">Nguyên giá lấy từ bút toán đã ghi sổ (hóa đơn mua, chứng từ, số dư đầu) nên danh mục luôn khớp sổ cái; {kind === 'FixedAsset' ? 'chạy khấu hao' : 'chạy phân bổ'} hằng tháng ở tab <button className="link" onClick={() => navStore.go?.('depreciation')}>Khấu hao, phân bổ</button>. {book ? ' Đang xem sổ đúng như ngày đã chọn: thẻ ghi tăng sau ngày này không có, thẻ ghi giảm sau ngày này vẫn còn.' : ' Đang xem danh mục thẻ theo trạng thái hôm nay; muốn số của một ngày cũ thì chọn Sổ tại ngày.'} Phương pháp, kỳ ghi sổ và cách tính tháng đầu / cuối chọn theo từng thẻ{kind === 'FixedAsset' && ' (căn cứ: Thông tư 45/2013/TT-BTC)'}.</p>
       <div ref={notice}><ErrorBox error={error} />{!error && <DoneMsg done={info} />}</div>
+      {kind !== 'FixedAsset' && review.length > 0 && <details className="msg"><summary>{review.length} thẻ cần xác minh thông tin trước khi dùng sổ của các ngày cũ</summary>
+        <ul>{review.map(x => <li key={x.assetId}>{x.code} – {x.name}: {x.issues.join(' ')}</li>)}</ul></details>}
       {unsettled > 0 && <p className="msg">Có {unsettled} thẻ cũ chưa xác nhận là công cụ dụng cụ hay chi phí trả trước, đang nằm ở tab <button className="link" onClick={() => navStore.go?.('tools')}>Công cụ dụng cụ</button>. Bấm "Xác nhận loại" ở đó để chuyển thẻ sang đúng tab.</p>}
       {creating && <NewAsset key={creating.request?.id ?? creating.repair?.id ?? 'new'} kind={kind} request={creating.request} repair={creating.repair} accounts={accounts} groups={groups} onDone={done => { setCreating(null); if (done) { setInfo(done); load() } }} />}
       <SmartFilter label={words.ledger} state={f} patch={pf} clear={cf} shown={shown.length} total={list.length} placeholder="Tìm mã, tên, TK, ngày; ví dụ: may nghien >100tr"
@@ -257,7 +261,8 @@ function CareCells({ c, live }: { c: CareRow | undefined; live: boolean }) {
   if (!c) return <><td /><td /><td /><td /><td /><td /><td /></>
   const note = careNote(c, formatMoney)
   return <><td>{c.department ?? ''}{c.custodian ? <div className="muted">{c.custodian}</div> : null}</td><td className="num">{c.repairCount || ''}</td><td className="num" title={note || undefined}>{c.totalCare === '0' ? '' : formatMoney(c.totalCare)}{note && <div className="muted">có phần chưa khớp chứng từ</div>}</td><td className="num">{c.carePercent == null || c.carePercent === '0' ? '' : `${formatMoney(c.carePercent)}%`}</td>
-    {DUE.map(([state, words, until]) => <td key={state}>{live && <><span style={{ color: STATE_COLOR[c[state]] }}>{words[c[state]]}</span>{c[until] && <div className="muted">{formatDate(c[until])}</div>}</>}</td>)}</>
+    {DUE.map(([state, words, until]) => <td key={state}>{live && <><span style={{ color: STATE_COLOR[c[state]] }}>{words[c[state]]}</span>{c[until] && <div className="muted">{formatDate(c[until])}</div>}
+      {state === 'insurance' && c.insuranceNote && <div className="muted">{c.insuranceNote}</div>}{state === 'inspection' && c.inspectionNote && <div className="muted">{c.inspectionNote}</div>}</>}</td>)}</>
 }
 
 function Dispose({ row, accounts, busy, onSubmit, onCancel }: {

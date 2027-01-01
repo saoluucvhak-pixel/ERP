@@ -237,6 +237,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Domain.Trade.AllowanceLine> AllowanceLines => Set<Domain.Trade.AllowanceLine>();
     public DbSet<Domain.Trade.DebtRecovery> DebtRecoveries => Set<Domain.Trade.DebtRecovery>();
     public DbSet<AssetExpenseSplit> AssetExpenseSplits => Set<AssetExpenseSplit>();
+    public DbSet<AssetInfoVersion> AssetInfoVersions => Set<AssetInfoVersion>();
     public DbSet<DepreciationEntrySplit> DepreciationEntrySplits => Set<DepreciationEntrySplit>();
     public DbSet<FxRevaluationRun> FxRevaluationRuns => Set<FxRevaluationRun>();
     public DbSet<LoanContract> LoanContracts => Set<LoanContract>();
@@ -1406,11 +1407,16 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         });
         b.Entity<AssetExpenseSplit>(e =>
         {
-            e.HasIndex(x => new { x.AssetId, x.EffectiveFrom, x.ExpenseAccountId, x.Label }).IsUnique();
+            e.HasIndex(x => new { x.AssetId, x.EffectiveFrom, x.ExpenseAccountId, x.Label, x.CostCenterId }).IsUnique();
             e.HasOne<Hak.Domain.Management.CostCenter>().WithMany().HasForeignKey(x => x.CostCenterId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.EffectiveFrom).HasDefaultValue(DateOnly.MinValue);
             e.HasOne<LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.ExpenseAccountId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<AssetInfoVersion>(e =>
+        {
+            e.HasIndex(x => new { x.AssetId, x.Sequence }).IsUnique();
+            e.HasOne<LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<DepreciationEntrySplit>(e =>
         {
@@ -1814,6 +1820,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<AssetCostSource>().Property(x => x.Amount).HasConversion(money);
         b.Entity<DepreciationEntry>().Property(x => x.Amount).HasConversion(money);
         b.Entity<AssetExpenseSplit>().Property(x => x.Percent).HasConversion(money);
+        b.Entity<AssetInfoVersion>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<AssetUsage>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<AdjustmentRequestLine>().Property(x => x.Quantity).HasConversion(moneyNullable);
         b.Entity<AdjustmentRequestLine>().Property(x => x.Amount).HasConversion(moneyNullable);

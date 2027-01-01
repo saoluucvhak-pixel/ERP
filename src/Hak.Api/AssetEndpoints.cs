@@ -1,3 +1,4 @@
+using Hak.Domain.Assets;
 using Hak.Application.Assets;
 
 namespace Hak.Api;
@@ -52,13 +53,18 @@ public static class AssetEndpoints
         api.MapGet("/{id:guid}/expense-splits", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.ExpenseSplitsAsync(await http.SessionAsync(), id)));
         api.MapPut("/{id:guid}/expense-splits", async (HttpContext http, Guid id, DateOnly? from, bool? replaceLater, IReadOnlyList<ExpenseSplitInput> r, AssetService s) => Results.Ok(await s.SetExpenseSplitsAsync(await http.SessionAsync(), id, r, from, replaceLater ?? false)));
         api.MapGet("/{id:guid}/expense-splits/plan", async (HttpContext http, Guid id, DateOnly? from, bool? replaceLater, AssetService s) => Results.Ok(await s.ExpenseSplitPlanAsync(await http.SessionAsync(), id, from, replaceLater ?? false)));
-        api.MapPut("/{id:guid}/allocation-info", async (HttpContext http, Guid id, AllocationInfo r, AssetService s) => { await s.SetAllocationInfoAsync(await http.SessionAsync(), id, r); return Results.NoContent(); });
+        api.MapPut("/{id:guid}/allocation-info", async (HttpContext http, Guid id, AllocationInfoRequest r, AssetService s) => { await s.SetAllocationInfoAsync(await http.SessionAsync(), id, r.Info(), r.Change()); return Results.NoContent(); });
+        api.MapGet("/{id:guid}/allocation-history", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.AllocationHistoryAsync(await http.SessionAsync(), id)));
+        api.MapGet("/info-review", async (HttpContext http, AssetService s) => Results.Ok(await s.InfoReviewAsync(await http.SessionAsync())));
         api.MapGet("/{id:guid}/usage", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.UsageAsync(await http.SessionAsync(), id)));
         api.MapPut("/{id:guid}/usage", async (HttpContext http, Guid id, AssetUsageRequest r, AssetService s) => Results.Ok(await s.RecordUsageAsync(await http.SessionAsync(), id, r.PeriodId, r.Quantity)));
         api.MapPut("/{id:guid}/frequency", async (HttpContext http, Guid id, AssetFrequencyRequest r, AssetService s) => { await s.SetFrequencyAsync(await http.SessionAsync(), id, r.Frequency); return Results.NoContent(); });
         api.MapGet("/expense-allocation", async (HttpContext http, DateOnly from, DateOnly to, AssetService s) => Results.Ok(await s.ExpenseAllocationAsync(await http.SessionAsync(), from, to)));
         api.MapGet("/reconciliation", async (HttpContext http, DateOnly asOf, AssetService s) =>
             Results.Ok(await s.ReconcileAsync(await http.SessionAsync(), asOf)));
+        api.MapGet("/reconciliation/accounts/{accountId:guid}", async (HttpContext http, Guid accountId, DateOnly asOf, AssetService s) => Results.Ok(await s.ReconcileDetailAsync(await http.SessionAsync(), accountId, asOf)));
+        api.MapGet("/roll-forward", async (HttpContext http, DateOnly from, DateOnly to, AssetService s) => Results.Ok(await s.RollForwardAsync(await http.SessionAsync(), from, to)));
+        api.MapGet("/expense-allocation/detail", async (HttpContext http, DateOnly from, DateOnly to, AssetService s) => Results.Ok(await s.ExpenseDetailAsync(await http.SessionAsync(), from, to)));
 
         // Chu trình quản lý tài sản: đề nghị mua sắm → bàn giao → kiểm kê.
         api.MapGet("/requests", async (HttpContext http, AssetCycleService s) => Results.Ok(await s.RequestsAsync(await http.SessionAsync())));
@@ -143,4 +149,12 @@ public static class AssetEndpoints
         api.MapPost("/depreciation-runs/{id:guid}/reverse", async (HttpContext http, Guid id, ReasonRequest r, AssetService s) =>
         { await s.ReverseRunAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
     }
+}
+
+/// <summary>Thông tin mới của thẻ CCDC / trả trước. Thẻ đã ghi tăng bắt buộc có lý do, phiên bản thẻ đang xem và hoặc ngày hiệu lực hoặc đánh dấu sửa nhầm.</summary>
+public sealed record AllocationInfoRequest(AllocationKind Kind, decimal? Quantity = null, string? QuantityUnit = null, string? ContractRef = null, Guid? SupplierId = null, Guid? ParentAssetId = null, Guid? SourceRepairId = null,
+    DateOnly? EffectiveFrom = null, bool Correction = false, string? Reason = null, long? RowVersion = null)
+{
+    public AllocationInfo Info() => new(Kind, Quantity, QuantityUnit, ContractRef, SupplierId, ParentAssetId, SourceRepairId);
+    public AllocationChange Change() => new(EffectiveFrom, Correction, Reason, RowVersion);
 }

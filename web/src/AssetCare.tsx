@@ -25,7 +25,7 @@ const TAB_VI: Record<Tab, string> = { insurance: 'Đơn bảo hiểm', inspectio
 const nextYear = () => { const d = new Date(`${today()}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + 1); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10) }
 
 function DueText({ state, days, until }: { state: DueState; days: number; until: string }) {
-  return <span style={{ color: STATE_COLOR[state] }}>{formatDate(until)}{state === 'Expired' ? ` · quá hạn ${-days} ngày` : state === 'Expiring' ? ` · còn ${days} ngày` : ''}</span>
+  return <span style={{ color: STATE_COLOR[state] }}>{formatDate(until)}{state === 'Expired' ? ` · quá hạn ${-days} ngày` : state === 'Expiring' ? ` · còn ${days} ngày` : state === 'NotStarted' ? ' · chưa đến hiệu lực' : ''}</span>
 }
 
 /** Hồ sơ bảo hiểm, kiểm định của tài sản và các hạn phải nhắc. Không lập bút toán: phí và tiền bồi thường ghi sổ bằng chứng từ riêng, ở đây chỉ nối tới. */

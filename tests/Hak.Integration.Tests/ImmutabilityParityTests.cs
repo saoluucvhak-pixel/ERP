@@ -84,6 +84,9 @@ public partial class ImmutabilityParityTests
         // Nâng cấp tăng nguyên giá và tạm dừng khấu hao (Phase62).
         foreach (var t in new[] { "asset_improvements", "asset_improvement_sources", "asset_suspensions" })
         { Assert.Contains($"{t}:UPDATE", sqlite); Assert.Contains($"{t}:DELETE", sqlite); }
+        // Phiên bản thông tin thẻ CCDC / trả trước (Phase81).
+        Assert.Contains("asset_info_versions:UPDATE", sqlite);
+        Assert.Contains("asset_info_versions:DELETE", sqlite);
         Assert.Contains("e_invoice_outbox:UPDATE", sqlite);
         Assert.Contains("e_invoice_documents:UPDATE", sqlite);
     }

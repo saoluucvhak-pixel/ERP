@@ -27,11 +27,15 @@ public sealed partial class AssetService
             .Select(r => r.Code).ToList();
     }
 
-    /// <summary>Khấu hao TSCĐ đã ghi thẳng vào một tài khoản (không qua 627) trong khoảng ngày, theo các lần chạy còn hiệu lực.</summary>
+    /// <summary>
+    /// Khấu hao TSCĐ đã ghi thẳng vào một tài khoản (không qua 627) trong khoảng ngày ghi sổ: các lần chạy còn hiệu lực và số trích khi ghi giảm.
+    /// Giá trị còn lại khi thanh lý không nằm trong dòng khấu hao nên không được tính.
+    /// </summary>
     internal static async Task<decimal> DepreciationIntoAsync(HakDbContext db, Guid companyId, Guid accountId, DateOnly start, DateOnly end)
     {
         var entries = await (from e in db.DepreciationEntries join a in db.LongTermAssets on e.AssetId equals a.Id
-                             where e.CompanyId == companyId && e.VoidedAt == null && !e.IsDisposal && a.Class == AssetClass.FixedAsset && e.PeriodEnd >= start && e.PeriodEnd <= end
+                             let postedOn = e.IsDisposal && a.DisposalDate != null ? a.DisposalDate.Value : e.PeriodEnd
+                             where e.CompanyId == companyId && e.VoidedAt == null && a.Class == AssetClass.FixedAsset && postedOn >= start && postedOn <= end
                              select new { e.Id, e.Amount, a.ExpenseAccountId }).AsNoTracking().ToListAsync();
         if (entries.Count == 0) return 0;
         var ids = entries.Select(e => e.Id).ToList();

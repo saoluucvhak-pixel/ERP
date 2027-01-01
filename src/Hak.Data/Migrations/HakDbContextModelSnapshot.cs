@@ -698,9 +698,9 @@ namespace Hak.Data.Migrations
                     b.HasIndex("ExpenseAccountId")
                         .HasDatabaseName("ix_asset_expense_splits_expense_account_id");
 
-                    b.HasIndex("AssetId", "EffectiveFrom", "ExpenseAccountId", "Label")
+                    b.HasIndex("AssetId", "EffectiveFrom", "ExpenseAccountId", "Label", "CostCenterId")
                         .IsUnique()
-                        .HasDatabaseName("ix_asset_expense_splits_asset_id_effective_from_expense_account_id_label");
+                        .HasDatabaseName("ix_asset_expense_splits_asset_id_effective_from_expense_account_id_label_cost_center_id");
 
                     b.ToTable("asset_expense_splits");
                 });
@@ -851,6 +851,87 @@ namespace Hak.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_asset_improvement_sources_amount", "amount > 0");
                         });
+                });
+
+            modelBuilder.Entity("Hak.Domain.Assets.AssetInfoVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("AllocationKind")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("allocation_kind");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("asset_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("ContractRef")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("contract_ref");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("effective_from");
+
+                    b.Property<bool>("IsBaseline")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("is_baseline");
+
+                    b.Property<bool>("IsCorrection")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("is_correction");
+
+                    b.Property<Guid?>("ParentAssetId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("parent_asset_id");
+
+                    b.Property<long?>("Quantity")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("QuantityUnit")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("quantity_unit");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reason");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sequence");
+
+                    b.Property<Guid?>("SourceRepairId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source_repair_id");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("supplier_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_asset_info_versions");
+
+                    b.HasIndex("AssetId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("ix_asset_info_versions_asset_id_sequence");
+
+                    b.ToTable("asset_info_versions");
                 });
 
             modelBuilder.Entity("Hak.Domain.Assets.AssetInspectionCert", b =>
@@ -1751,13 +1832,25 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<int?>("AllocationKind")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("allocation_kind");
+
                     b.Property<long>("Amount")
                         .HasColumnType("INTEGER")
                         .HasColumnName("amount");
 
+                    b.Property<bool>("CenterRecorded")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("center_recorded");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
+
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
 
                     b.Property<Guid>("EntryId")
                         .HasColumnType("TEXT")
@@ -16688,6 +16781,16 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_asset_improvement_sources_journal_lines_journal_line_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Assets.AssetInfoVersion", b =>
+                {
+                    b.HasOne("Hak.Domain.Assets.LongTermAsset", null)
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_asset_info_versions_long_term_assets_asset_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Assets.AssetInspectionCert", b =>

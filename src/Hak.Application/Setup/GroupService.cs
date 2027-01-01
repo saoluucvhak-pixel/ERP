@@ -162,7 +162,7 @@ public sealed partial class GroupService(HakDbContext db, AuditService audit, IC
     public static string KindName(AssetGroupKind k) => k switch { AssetGroupKind.FixedAsset => "tài sản cố định", AssetGroupKind.Tool => "công cụ dụng cụ", _ => "chi phí trả trước" };
 
     /// <summary>Thẻ cũ thuộc lớp phân bổ mà chưa xác nhận là CCDC hay trả trước thì cho vào cả hai, không tự đoán loại.</summary>
-    private static bool Fits(AssetGroupKind kind, Hak.Domain.Assets.AssetClass cls, Hak.Domain.Assets.AllocationKind? alloc) => kind switch
+    internal static bool Fits(AssetGroupKind kind, Hak.Domain.Assets.AssetClass cls, Hak.Domain.Assets.AllocationKind? alloc) => kind switch
     {
         AssetGroupKind.FixedAsset => cls == Hak.Domain.Assets.AssetClass.FixedAsset,
         AssetGroupKind.Tool => cls == Hak.Domain.Assets.AssetClass.Tool && alloc != Hak.Domain.Assets.AllocationKind.Prepaid,
