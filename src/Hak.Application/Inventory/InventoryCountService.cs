@@ -187,9 +187,11 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
         var moves = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == c.CompanyId && m.WarehouseId == c.WarehouseId && items.Contains(m.ItemId) && m.MovementDate <= c.CountDate).Select(m => new { m.Id, m.ItemId, m.DocumentId, m.ReversesMovementId, m.Quantity }).ToListAsync();
         var docs = (await db.StockDocuments.AsNoTracking().Where(d => d.InventoryCountId == c.Id).Select(d => d.Id).ToListAsync()).ToHashSet();
         var own = moves.Where(m => docs.Contains(m.DocumentId)).Select(m => m.Id).ToHashSet();
+        // Số sổ từng vật tư cộng một lần (ERP 16–21 mục 21: quét lại cả danh sách cho từng dòng, 10.000 dòng mất khoảng 5 giây), bỏ phiếu của chính biên bản và dòng đảo của chúng như trước.
+        var book = moves.Where(m => !own.Contains(m.Id) && !(m.ReversesMovementId is { } r && own.Contains(r))).GroupBy(m => m.ItemId).ToDictionary(g => g.Key, g => g.Sum(m => m.Quantity));
         foreach (var l in c.Lines.Where(l => items.Contains(l.ItemId)).OrderBy(l => l.LineNo))
         {
-            var now = moves.Where(m => m.ItemId == l.ItemId && !own.Contains(m.Id) && !(m.ReversesMovementId is { } r && own.Contains(r))).Sum(m => m.Quantity);
+            var now = book.GetValueOrDefault(l.ItemId);
             if (now != (l.BookQuantity ?? 0)) throw new DomainException(ErrorCodes.ConcurrencyConflict, $"{codes[l.ItemId]}: số sổ kho đến ngày {c.CountDate.Vn()} đã đổi từ {(l.BookQuantity ?? 0).Vn()} thành {now.Vn()} sau khi xác nhận biên bản {c.Number}, nên chênh lệch trên biên bản không còn đúng. Hủy biên bản rồi lập lại theo số sổ mới.");
         }
     }
