@@ -60,3 +60,30 @@ Hoàn tác PR bằng revert. Hồ sơ `.hak-catalog` là tệp phụ, bản cũ 
 
 - Kiểm chỗ trống trên máy chủ PostgreSQL (không đo được từ máy chạy ERP); chỉ kiểm ổ của máy chạy ERP.
 - Điều phối giữa nhiều máy dùng chung CSDL bằng khóa trong CSDL (cần migration): hiện chỉ khóa theo thư mục và tên không trùng.
+
+## PR 3 • Phục hồi và vận hành
+
+- **Cảnh báo 48 giờ** (`IntegrationEndpoints.cs`, `auto-status`, `BackupHealth`): tính theo giờ tạo của bản **đã kiểm tra đầy đủ** mới nhất. Trên a6f17cc, `IntegrationEndpoints.cs` dòng 45–51 lấy bản mới nhất của `ListAsync` (chỉ đọc phần đầu tệp), nên một bản tay vừa tạo, chưa kiểm tra, làm hết cảnh báo dù bản lịch đầy đủ đã hơn 48 giờ. Nay cảnh báo còn (ca `FullScheduledBackupOlderThan48Hours_PlusAFreshHeaderOnlyManualBackup_StillWarns`), và còn cả khi sao lưu tự động đang tắt. Các mốc tách riêng: tạo, kiểm tra đầy đủ, chép ngoài đã kiểm, diễn tập.
+- **Màn Quản trị → Sao lưu** (theme có sẵn): bảng mốc, nơi đang lưu CSDL và kho ảnh thật (che tên người dùng trong đường dẫn), bảng bản sao lưu có nguồn, tình trạng theo lần kiểm tra, giờ kiểm tra, giờ chép ngoài, ghim; kết quả kiểm tra tách CSDL, hồ sơ, sẵn sàng phục hồi, số tệp khớp từng công ty, danh sách nguyên nhân có trang; *Chuẩn bị phục hồi* (chế độ lưu của gói, công cụ, khóa chủ, chỗ trống, kết quả kiểm tra gần nhất); *Chỉ cứu riêng CSDL* có lý do; *Phục hồi dở* với Tiếp tục, Quay lui; *Lấy gói từ bản chép ngoài*; *Dọn bản cũ và dung lượng* (xem trước, kiểm kê).
+- **Phục hồi từng bước:** CSDL ra trước; chưa chuyển được ảnh thì giữ ảnh ở `…-attachments.pending` (tên không phải tạm nên không bị dọn), ghi trạng thái `partial`; `POST /restore-resume`, `POST /restore-rollback` (chỉ xóa đúng tệp, thư mục, CSDL `_restored_` do lần đó tạo). Lần phục hồi đạt đủ được ghi là diễn tập.
+- **Lấy gói ngoài:** `GET /external`, `POST /import` (chỉ tên tệp `.hakbk` nằm thẳng trong nơi chép đã khai, chép ra tên tạm rồi đổi tên, không ghi đè). **Kiểm trước:** `GET /restore-check`.
+- **Quyền:** mọi đường mới kiểm quản trị hệ thống ở máy chủ; e2e thêm ca 403 cho tài khoản kế toán trưởng. Nhật ký ghi tác nhân lịch hay người dùng (`actor`).
+- **Tài liệu vận hành:** `docs/15-PHUC-HOI-SAU-SU-CO.md` (chuẩn bị, giữ riêng mật khẩu gói và khóa chủ, khóa ghi, tắt tích hợp, chọn bản, phục hồi sang máy sạch với đường dẫn tùy chỉnh, đối chiếu từng công ty và kỳ, chuyển đồng bộ các máy, quay lui, chứng từ sau mốc, diễn tập, RPO/RTO); `08-VAN-HANH.md` mục 5 cập nhật.
+
+### Giới hạn
+
+- Mô hình quyền chỉ có quản trị hệ thống: chưa tách quyền cứu dữ liệu và quyền đưa vào sử dụng. Phần mềm không tự đưa bản phục hồi vào sử dụng.
+- Chưa có ảnh màn hình từ máy thật trong PR; e2e CI chụp phần Sao lưu khi đặt `E2E_SHOT`.
+
+## Điều kiện nghiệm thu: đã thử và chưa thử
+
+| Điều kiện | Tình trạng |
+|---|---|
+| SQLite | Đã chạy cục bộ và CI |
+| PostgreSQL thật | PostgreSQL 16 cục bộ (pg_dump 16, `--snapshot`); CI chạy PostgreSQL 18. Ca chỉ SQLite được đánh dấu bằng `if (h.IsPostgres) return` |
+| Gói cũ, sai mật khẩu, gói dở, thiếu chỗ, thiếu khóa, lỗi truy vấn, audit hỏng, nhiều công ty | Có ca: gói cũ (manifest 1, chỉ CSDL, tệp hỏng), sai mật khẩu, cắt ngắn (container), thiếu khóa chủ (kiểm trước), lỗi đọc danh sách tệp, chuỗi nhật ký sửa, hai công ty. Thiếu chỗ: kiểm trước bằng số đo, chưa làm đầy ổ thật |
+| Tệp đúng, mất, đổi một byte, sai dung lượng, ngoài snapshot, thêm trong lúc chụp, đọc lại sau restore | Có ca; xóa trong lúc chụp không xảy ra theo thiết kế (không xóa tệp có dòng, lượt dọn chờ cổng) |
+| Mất ổ phụ, nguồn cắt ngắn trước retry, trùng tên hai máy, chạy cùng giây, tắt tiến trình ở từng giai đoạn | Có ca; tắt tiến trình mô phỏng bằng vùng tạm của tác vụ đã chết và ghi tên tạm rồi đổi tên; chưa giết tiến trình thật |
+| Bản tay ghi "Tự động theo lịch" còn sau chín vòng; bảy bản thiếu không loại bản đủ cuối | Có ca |
+| Diễn tập máy sạch, đo RTO/RPO, đối chiếu kế toán từng công ty | Chưa làm (cần máy sạch và dữ liệu doanh nghiệp); quy trình ở `docs/15-PHUC-HOI-SAU-SU-CO.md` |
+| Ổ mạng thật, mất điện thật | Chưa thử |

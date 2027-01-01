@@ -45,6 +45,12 @@ public sealed record BackupVerifyRecord(DateTime AtUtc, long FileSize, string Fi
 /// <summary>Một lần chép ra nơi khác đã kiểm chứng: đích, thời điểm, SHA-256 của tệp ở đích.</summary>
 public sealed record BackupCopyRecord(string Target, DateTime AtUtc, string Sha256);
 
+/// <summary>
+/// Một lần phục hồi ra vùng riêng và trạng thái từng phần (ERP 24, PR 3): CSDL đã ra chưa, thư mục ảnh đã chuyển tới đích chưa hay còn chờ ở <see cref="AttachmentsPending"/>.
+/// State: complete | partial | rolledback.
+/// </summary>
+public sealed record BackupRestoreRecord(DateTime AtUtc, Guid ActorId, bool RescueOnly, string? DatabaseFile, string? DatabaseName, string? AttachmentsTarget, string? AttachmentsPending, string State, string? Problem);
+
 /// <summary>Lần diễn tập phục hồi (phục hồi ra vùng riêng và đạt).</summary>
 public sealed record BackupDrillRecord(DateTime AtUtc, Guid ActorId, bool RecoveryReady, string? RestoredTo);
 
@@ -67,6 +73,9 @@ public sealed record BackupRecord(string FileName, string? BackupId, DateTime Cr
     public IReadOnlyList<BackupIssue> Issues { get; init; } = [];
     public IReadOnlyList<BackupCopyRecord> Copies { get; init; } = [];
     public BackupDrillRecord? LastDrill { get; init; }
+    public BackupRestoreRecord? LastRestore { get; init; }
+    /// <summary>Nơi lấy gói về (khi chọn gói từ bản ngoài).</summary>
+    public string? ImportedFrom { get; init; }
     /// <summary>Tệp đã đổi sau lần kiểm tra (phát hiện khi chép lại): không dùng làm bản tốt.</summary>
     public DateTime? ChangedAfterVerifyUtc { get; init; }
 }
