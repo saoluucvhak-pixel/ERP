@@ -149,13 +149,14 @@ public sealed class FxExplanationService(HakDbContext db, FxService fx)
 
     private async Task<(List<FxExcludedRow>, List<FxRateSource>)> AddRevaluationsAsync(Guid companyId, DateOnly from, DateOnly to, List<FxExplainRow> rows, List<FxRoundingRow> roundings)
     {
-        var runs = await db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == FxRunStatus.Active && r.RevaluationDate >= from && r.RevaluationDate <= to).OrderBy(r => r.RevaluationDate).ToListAsync();
+        var runs = await db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == FxRunStatus.Active && r.RevaluationDate >= from && r.RevaluationDate <= to).OrderBy(r => r.RevaluationDate).ThenBy(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync();
         var voucherIds = runs.Where(r => r.VoucherId != null).Select(r => r.VoucherId!.Value).ToList(); var userIds = runs.Select(r => r.CreatedBy).Distinct().ToList();
         var numbers = await db.Vouchers.AsNoTracking().Where(v => voucherIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number);
         var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == companyId).Select(p => new { p.Id, p.Code }).ToDictionaryAsync(p => p.Id, p => p.Code);
         var dp = await db.Companies.Where(c => c.Id == companyId).Join(db.Currencies, c => c.FunctionalCurrency, c => c.Code, (_, c) => c.DecimalPlaces).FirstAsync();
         var excluded = new List<FxExcludedRow>(); var sources = new List<FxRateSource>();
+        var lastOfDay = runs.GroupBy(r => r.RevaluationDate).ToDictionary(g => g.Key, g => g.Last().Id);
         foreach (var run in runs)
         {
             var number = run.VoucherId is { } id ? numbers[id] : null;
@@ -166,8 +167,9 @@ public sealed class FxExplanationService(HakDbContext db, FxService fx)
                 var partner = r.PartnerCode ?? (r.PartnerId is { } p ? partners.GetValueOrDefault(p) : null);
                 // Phần không đánh giá lại: cả khoản, hoặc phần nợ đã trích lập dự phòng (giá trị ghi sổ theo tỷ lệ nguyên tệ, dấu như khoản nợ).
                 var keptForeign = r.Excluded ? r.ForeignBalance : Math.Sign(r.ForeignBalance) * r.ExcludedForeign;
-                var keptBook = r.Excluded ? r.Book : keptForeign == 0 ? 0 : Math.Sign(r.Book) * FxSettlementMath.BookValue(Math.Abs(r.ForeignBalance), Math.Abs(r.Book), r.ExcludedForeign, dp);
-                if (keptForeign != 0 || r.Excluded)
+                var keptBook = r.Excluded ? r.Book : r.KeptBook is { } saved ? Math.Sign(r.Book) * saved : keptForeign == 0 ? 0 : Math.Sign(r.Book) * FxSettlementMath.BookValue(Math.Abs(r.ForeignBalance), Math.Abs(r.Book), r.ExcludedForeign, dp);
+                // Chạy bổ sung cùng ngày lưu lại đủ mọi khoản: chỉ lấy phần giữ nguyên ở lần cuối của ngày để không lặp.
+                if ((keptForeign != 0 || r.Excluded) && !(r.LineId is not null && run.Id != lastOfDay[run.RevaluationDate]))
                     excluded.Add(new FxExcludedRow(r.Account, partner, r.Origin ?? r.Item, run.RevaluationDate, r.Currency, keptForeign, keptBook, string.IsNullOrWhiteSpace(r.Reason) ? "Lần chạy cũ không lưu lý do" : r.Reason, users.GetValueOrDefault(run.CreatedBy, "")));
                 if (r.Excluded) continue;
                 if (r.Target is not { } target || r.Adjustment is not { } adjustment) continue;

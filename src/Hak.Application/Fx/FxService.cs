@@ -21,10 +21,12 @@ public sealed record FxBalanceRow(Guid AccountId, string AccountCode, Guid? Part
 /// <summary>Một dòng của bảng đánh giá lại. Số có dấu: Nợ dương. JournalLineId null = số dư tiền / vay gộp theo tài khoản; có giá trị = một khoản công nợ còn mở.
 /// IsAdvance: khoản ngược chiều bản chất tài khoản (ứng trước, khách trả trước) để người lập xem có phải khoản mục tiền tệ không.
 /// ExcludedForeign: phần nguyên tệ không đánh giá lại (không dấu). OwnRateAllowed: tiền gửi ngân hàng, được nhập tỷ giá riêng của ngân hàng đó. ProvisionAllowed: nợ phải thu, được loại phần đã trích lập dự phòng.
+/// KeptBook, KeptSince, KeptRevision, KeptReason: giá trị ghi sổ của phần không đánh giá lại, ngày bắt đầu giữ, lần đổi căn cứ và căn cứ; giữ nguyên qua các lần chạy. KeptIssue: chưa biết phần giữ còn bao nhiêu, người lập phải nhập lại theo hồ sơ. KeptOptions: khoản nợ đã thu một phần, các cách trừ kế toán chọn được; chưa chọn thì đang tính theo tỷ lệ.
 /// Unresolved: không ghi được chênh lệch cho khoản này (giá trị quy đổi làm tròn về 0); phải ghi lý do thì mới hoàn tất được.</summary>
 public sealed record FxRevaluationRow(Guid? JournalLineId, Guid AccountId, string AccountCode, Guid? PartnerId, string? PartnerCode, string? VoucherNumber, string? OriginVoucherNumber,
     DateOnly? DueDate, string Currency, Side Side, decimal ForeignBalance, decimal BookBalance, decimal? BookRate, decimal? Rate, decimal? Target, decimal? Adjustment,
-    bool IsAdvance, bool Excluded, string? Note, decimal ExcludedForeign = 0, bool OwnRateAllowed = false, bool ProvisionAllowed = false, bool Unresolved = false);
+    bool IsAdvance, bool Excluded, string? Note, decimal ExcludedForeign = 0, bool OwnRateAllowed = false, bool ProvisionAllowed = false, bool Unresolved = false,
+    decimal KeptBook = 0, DateOnly? KeptSince = null, int KeptRevision = 0, string? KeptReason = null, bool KeptChanged = false, FxKeptIssue KeptIssue = FxKeptIssue.None, IReadOnlyList<FxKeptOption>? KeptOptions = null);
 
 /// <summary>Khoản người lập không đánh giá lại, kèm lý do (bắt buộc khi ghi sổ): khoản ứng trước hoặc khách trả trước; phần nợ phải thu đã trích lập dự phòng khó đòi (phải ghi ForeignAmount, chỉ TT99);
 /// hoặc khoản không ghi được chênh lệch do làm tròn, để ghi nhận là ngoại lệ. ForeignAmount để trống = cả khoản.</summary>
@@ -34,15 +36,20 @@ public sealed record FxStaleness(Guid RunId, DateTime RunAt, decimal? Pending, I
     public bool Stale => Pending is not 0 || NewCurrencies.Count > 0 || Problem is not null;
 }
 
-public sealed record FxExclusion(Guid LineId, string? Reason, decimal? ForeignAmount = null);
+/// <summary>
+/// Khoản không đánh giá lại. ForeignAmount có giá trị: chỉ phần nguyên tệ đó của nợ phải thu (đã trích lập dự phòng); phần này tự giữ qua các lần chạy sau nên không phải chọn lại.
+/// Change: đổi số đang giữ theo quyết định mới (0 = không còn giữ). Allocation: cách trừ khi khoản nợ đã thu một phần. KeptBook: giá trị ghi sổ gốc của phần giữ, chỉ nhập khi hồ sơ cũ thiếu cơ sở.
+/// </summary>
+public sealed record FxExclusion(Guid LineId, string? Reason, decimal? ForeignAmount = null, bool Change = false, FxKeptAllocation? Allocation = null, decimal? KeptBook = null);
 
 /// <summary>Khoản ứng trước cho người bán hoặc khách trả trước mà chắc chắn phải thu hồi, hoàn lại bằng tiền: chỉ khoản này mới là khoản mục tiền tệ và được đánh giá lại; bắt buộc ghi lý do.</summary>
 public sealed record FxRefundable(Guid LineId, string? Reason);
 
-/// <summary>Một dòng kết quả lưu trong <see cref="FxRevaluationRun.ResultJson"/>. Lần chạy cũ chỉ có mười trường đầu và chỉ lưu dòng có thay đổi.</summary>
+/// <summary>Một dòng kết quả lưu trong <see cref="FxRevaluationRun.ResultJson"/>. KeptBook có giá trị (kể cả 0) khi khoản này có theo dõi phần giữ nguyên; null ở lần chạy cũ. Lần chạy cũ chỉ có mười trường đầu và chỉ lưu dòng có thay đổi.</summary>
 public sealed record FxRunRow([property: JsonPropertyName("account")] string Account, Guid? PartnerId, [property: JsonPropertyName("item")] string? Item, [property: JsonPropertyName("origin")] string? Origin,
     string Currency, decimal ForeignBalance, [property: JsonPropertyName("book")] decimal Book, [property: JsonPropertyName("target")] decimal? Target, [property: JsonPropertyName("adjustment")] decimal? Adjustment, bool Excluded,
-    Guid? LineId = null, Guid? AccountId = null, string? PartnerCode = null, decimal? BookRate = null, decimal? Rate = null, string? Note = null, bool IsAdvance = false, DateOnly? DueDate = null, string? Reason = null, decimal ExcludedForeign = 0);
+    Guid? LineId = null, Guid? AccountId = null, string? PartnerCode = null, decimal? BookRate = null, decimal? Rate = null, string? Note = null, bool IsAdvance = false, DateOnly? DueDate = null, string? Reason = null, decimal ExcludedForeign = 0,
+    decimal? KeptBook = null, DateOnly? KeptSince = null, int KeptRevision = 0);
 
 /// <summary>NeededRates: loại tiền phải nhập tỷ giá chung; MissingRates: loại còn thiếu. RevaluationAccount: tài khoản sẽ nhận chênh lệch (trống = chưa ánh xạ). Direct: năm áp dụng TT99, ghi số thuần thẳng vào doanh thu, chi phí tài chính.</summary>
 public sealed record FxRevaluationPlan(DateOnly Date, IReadOnlyList<string> NeededRates, IReadOnlyList<string> MissingRates, IReadOnlyList<FxRevaluationRow> Rows,
@@ -105,6 +112,13 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
         return (await PlanAsync(ctx, date, rates, exclusions ?? [], refundable ?? [])).Plan;
     }
 
+    /// <summary>Phần giữ nguyên của một khoản trong lần đang tính. Changed: căn cứ hoặc số giữ đổi ở lần này nên phải lưu dù không có chênh lệch.</summary>
+    private sealed record KeptPart(decimal Foreign, decimal Book, DateOnly Since, int Revision, string? Reason, bool Changed, string? Note)
+    {
+        public FxKeptIssue Issue { get; init; }
+        public IReadOnlyList<FxKeptOption>? Options { get; init; }
+    }
+
     private static void CheckRates(IReadOnlyList<FxRate> rates)
     {
         if (rates.Select(r => (r.Currency.ToUpperInvariant(), r.AccountId)).Distinct().Count() != rates.Count)
@@ -117,7 +131,7 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
         }
     }
 
-    private async Task<(FxRevaluationPlan Plan, List<VoucherLineInput> Lines)> PlanAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, IReadOnlyCollection<FxExclusion> exclusions, IReadOnlyCollection<FxRefundable> refundable)
+    private async Task<(FxRevaluationPlan Plan, List<VoucherLineInput> Lines)> PlanAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, IReadOnlyCollection<FxExclusion> exclusions, IReadOnlyCollection<FxRefundable> refundable, FxKeptParts? history = null, bool replay = false)
     {
         CheckRates(rates);
         if (exclusions.Select(x => x.LineId).Distinct().Count() != exclusions.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi khoản chỉ loại trừ một lần.");
@@ -141,6 +155,8 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
             if (!OwnRate(account)) throw new DomainException(ErrorCodes.ValidationFailed, tt99
                 ? $"Tài khoản {accounts[account].Code} không phải tiền gửi ngân hàng nên dùng tỷ giá chung." : "Theo Thông tư 133, mọi khoản dùng tỷ giá của một ngân hàng thường xuyên giao dịch; không nhập tỷ giá riêng từng tài khoản.");
         }
+        history ??= await FxKeptParts.LoadAsync(db, ctx.CompanyId, date, dp);
+        var foreignDecimals = await db.Currencies.AsNoTracking().ToDictionaryAsync(c => c.Code, c => c.DecimalPlaces, StringComparer.OrdinalIgnoreCase);
         var gl = new List<VoucherLineInput>();
         var rows = new List<FxRevaluationRow>();
 
@@ -180,20 +196,31 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                 if (cash.ContainsKey(item.JournalLineId) && !advance)
                     throw new DomainException(ErrorCodes.ValidationFailed, $"{item.OriginVoucherNumber ?? item.VoucherNumber} là công nợ, luôn đánh giá lại; chỉ khoản ứng trước, khách trả trước mới cần chọn.");
                 if (ex is null && advance && openForeign != 0 && !cash.ContainsKey(item.JournalLineId)) ex = new FxExclusion(item.JournalLineId, AdvanceNote);
-                // Phần không đánh giá lại: cả khoản khi không ghi số nguyên tệ.
-                var kept = ex is null ? 0 : ex.ForeignAmount ?? openForeign;
-                if (ex?.ForeignAmount is { } asked && (asked <= 0 || asked > openForeign || !MoneyMath.HasAtMostDecimals(asked, MoneyMath.StorageScale)))
-                    throw new DomainException(ErrorCodes.ValidationFailed, $"{item.OriginVoucherNumber ?? item.VoucherNumber}: phần không đánh giá lại phải lớn hơn 0 và không quá {openForeign.Vn(2)} {cur} còn mở.");
+                var name = item.OriginVoucherNumber ?? item.VoucherNumber;
                 var provision = tt99 && !advance && acc.OpenItemNature == OpenItemNature.Receivable;
-                var skip = ex is not null && kept == openForeign;
+                var part = provision && openForeign > 0 ? Kept(item, name, cur, openForeign, ex) : null;
+                // Phần không đánh giá lại: cả khoản khi không ghi số nguyên tệ.
+                var kept = part?.Foreign ?? (ex is null ? 0 : ex.ForeignAmount ?? openForeign);
+                if (part is null && ex?.ForeignAmount is { } asked && (asked <= 0 || asked > openForeign || !MoneyMath.HasAtMostDecimals(asked, MoneyMath.StorageScale)))
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"{name}: phần không đánh giá lại phải lớn hơn 0 và không quá {openForeign.Vn(2)} {cur} còn mở.");
+                // Phần đã trích lập dự phòng giữ giá trị ghi sổ gốc, chỉ phần còn lại theo tỷ giá mới; khoản nợ vẫn là một khoản.
+                var keptBook = part?.Book ?? (kept == 0 ? 0 : FxSettlementMath.BookValue(openForeign, item.Open, kept, dp));
+                var skip = kept == openForeign && keptBook == item.Open && (ex is not null || part is not null);
                 FxRevaluationRow Row(decimal? rate, decimal? target, string? note) => new(item.JournalLineId, acc.Id, acc.Code, item.PartnerId, partners[item.PartnerId], item.VoucherNumber,
                     item.OriginVoucherNumber, item.DueDate, cur, item.Side, sign * openForeign, sign * item.Open, openForeign == 0 ? null : MoneyMath.Round(item.Open / openForeign, 6), rate,
-                    target is { } t ? sign * t : null, target is { } t2 ? sign * (t2 - item.Open) : null, advance, skip, note, kept, ProvisionAllowed: provision);
-                if (ex is not null && !advance && !(provision && ex.ForeignAmount is not null) && item.Open != 0 && !RoundsAway(item, cur))
+                    target is { } t ? sign * t : null, target is { } t2 ? sign * (t2 - item.Open) : null, advance, skip, note, kept, ProvisionAllowed: provision,
+                    KeptBook: keptBook, KeptSince: part?.Since, KeptRevision: part?.Revision ?? 0, KeptReason: part?.Reason, KeptChanged: part?.Changed ?? false, KeptOptions: part?.Options);
+                if (part is { Issue: not FxKeptIssue.None })
+                {
+                    // Chưa biết phần giữ nguyên còn bao nhiêu: nêu ra để kế toán chọn, không tự tính và không cho ghi.
+                    rows.Add(Row(null, null, part.Note) with { Excluded = false, Unresolved = true, KeptIssue = part.Issue });
+                    continue;
+                }
+                if (ex is not null && !advance && part is null && item.Open != 0 && !RoundsAway(item, cur))
                     throw new DomainException(ErrorCodes.ValidationFailed, provision
-                        ? $"{item.OriginVoucherNumber ?? item.VoucherNumber} là nợ phải thu: chỉ loại được phần đã trích lập dự phòng, ghi rõ số nguyên tệ của phần đó."
-                        : $"{item.OriginVoucherNumber ?? item.VoucherNumber} là công nợ phải đánh giá lại, không loại trừ được. Chỉ loại được khoản ứng trước, khách trả trước.");
-                if (skip) { rows.Add(Row(null, item.Open, advance ? AdvanceNote : "Loại khỏi đánh giá lại")); continue; }
+                        ? $"{name} là nợ phải thu: chỉ loại được phần đã trích lập dự phòng, ghi rõ số nguyên tệ của phần đó."
+                        : $"{name} là công nợ phải đánh giá lại, không loại trừ được. Chỉ loại được khoản ứng trước, khách trả trước.");
+                if (skip) { rows.Add(Row(null, item.Open, advance ? AdvanceNote : part is null ? "Loại khỏi đánh giá lại" : part.Note)); continue; }
                 var closeSide = item.Side == Side.Debit ? Side.Credit : Side.Debit;
                 if (openForeign == 0)
                 {
@@ -202,39 +229,89 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                         Description: $"Xử lý số quy đổi còn lại của {item.VoucherNumber}", SettleJournalLineId: item.JournalLineId));
                     continue;
                 }
-                if (!byCurrency.TryGetValue(cur, out var r)) { rows.Add(Row(null, null, null)); continue; }
-                var rate = item.Side == Side.Debit ? r.DebitBalanceRate : r.CreditBalanceRate;
-                // Phần đã trích lập dự phòng giữ giá trị ghi sổ, chỉ phần còn lại theo tỷ giá mới; khoản nợ vẫn là một khoản.
-                var keptBook = kept == 0 ? 0 : FxSettlementMath.BookValue(openForeign, item.Open, kept, dp);
-                var target = keptBook + (kept == openForeign ? 0 : MoneyMath.Convert(openForeign - kept, rate, dp));
+                byCurrency.TryGetValue(cur, out var r);
+                if (r is null && kept != openForeign) { rows.Add(Row(null, null, null)); continue; }
+                decimal? rate = kept == openForeign ? null : item.Side == Side.Debit ? r!.DebitBalanceRate : r!.CreditBalanceRate;   // giữ cả khoản thì không cần tỷ giá
+                var target = keptBook + (rate is { } used ? MoneyMath.Convert(openForeign - kept, used, dp) : 0);
                 if (target != item.Open && (item.Open == 0 || target == 0))
                 {
                     // Không ghi được dòng tiền 0 để đóng hoặc mở lại khoản này: nêu ra để người lập xử lý riêng, không lặng lẽ bỏ qua.
                     rows.Add(Row(rate, target, $"Còn {openForeign.Vn(MoneyMath.StorageScale)} {cur} nhưng giá trị quy đổi {(item.Open == 0 ? "đang ghi" : "mới")} làm tròn về 0: không ghi được chênh lệch, ghi lý do hoặc xử lý bằng chứng từ riêng") with { Adjustment = null, Unresolved = true });
                     continue;
                 }
-                rows.Add(Row(rate, target, cash.TryGetValue(item.JournalLineId, out var back) ? $"Phải hoàn bằng tiền: {back.Reason?.Trim()}" : kept == 0 ? null : $"Không đánh giá lại {kept.Vn(2)} {cur}"));
+                rows.Add(Row(rate, target, cash.TryGetValue(item.JournalLineId, out var back) ? $"Phải hoàn bằng tiền: {back.Reason?.Trim()}" : part?.Note));
                 if (target == item.Open) continue;
                 var closeRate = Domain.Fx.FxSettlementMath.ExactRate(openForeign, item.Open, dp)
                                 ?? throw new DomainException(ErrorCodes.FxBookValue, $"Không biểu diễn được giá trị ghi sổ của {item.VoucherNumber} theo tỷ giá 6 chữ số.");
-                var name = item.OriginVoucherNumber ?? item.VoucherNumber;
                 gl.Add(new VoucherLineInput(acc.Id, closeSide, item.Open, item.PartnerId, cur, openForeign, closeRate,
                     $"Tất toán {name} theo giá trị ghi sổ để đánh giá lại", SettleJournalLineId: item.JournalLineId));
-                var newRate = kept == 0 ? rate : FxSettlementMath.ExactRate(openForeign, target, dp) ?? throw new DomainException(ErrorCodes.FxBookValue, $"Không biểu diễn được giá trị mới của {item.VoucherNumber} theo tỷ giá 6 chữ số.");
+                var newRate = kept == 0 ? rate!.Value : FxSettlementMath.ExactRate(openForeign, target, dp) ?? throw new DomainException(ErrorCodes.FxBookValue, $"Không biểu diễn được giá trị mới của {item.VoucherNumber} theo tỷ giá 6 chữ số.");
                 gl.Add(new VoucherLineInput(acc.Id, item.Side, target, item.PartnerId, cur, openForeign, newRate,
-                    $"{name} đánh giá lại {(openForeign - kept).Vn(2)} {cur} theo tỷ giá {rate.Vn(2)}", item.DueDate));
+                    rate is { } at ? $"{name} đánh giá lại {(openForeign - kept).Vn(2)} {cur} theo tỷ giá {at.Vn(2)}" : $"{name} giữ nguyên {kept.Vn(2)} {cur} theo giá trị đã trích lập dự phòng", item.DueDate));
             }
         }
 
-        if (rows.Count(r => r.JournalLineId is { } id && (excluded.ContainsKey(id) || cash.ContainsKey(id))) != excluded.Count + cash.Count) throw new DomainException(ErrorCodes.ConcurrencyConflict, "Có khoản đã chọn không còn mở. Tải lại rồi chọn lại.");
+        if (!replay && rows.Count(r => r.JournalLineId is { } id && (excluded.ContainsKey(id) || cash.ContainsKey(id))) != excluded.Count + cash.Count) throw new DomainException(ErrorCodes.ConcurrencyConflict, "Có khoản đã chọn không còn mở. Tải lại rồi chọn lại.");
 
-        var missing = rows.Where(r => !r.Excluded && r.Target is null).Select(r => r.Currency).Distinct().Order(StringComparer.Ordinal).ToList();
+        var missing = rows.Where(r => !r.Excluded && r.Target is null && r.KeptIssue == FxKeptIssue.None).Select(r => r.Currency).Distinct().Order(StringComparer.Ordinal).ToList();
         var needed = rows.Where(r => !r.Excluded && r.ForeignBalance != 0 && !(r.OwnRateAllowed && own.ContainsKey((r.AccountId, r.Currency)))).Select(r => r.Currency).Distinct().Order(StringComparer.Ordinal).ToList();
         var counter = await CounterAsync(ctx.CompanyId, date);
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            rows.Select(r => new { r.JournalLineId, r.AccountId, r.PartnerId, r.Currency, r.Side, r.ForeignBalance, r.BookBalance, r.Rate, r.Target, r.Excluded, r.ExcludedForeign, r.IsAdvance, r.Unresolved, Gain = counter.Gain?.Id, Loss = counter.Loss?.Id, counter.Direct }))))[..32];
+            rows.Select(r => new { r.JournalLineId, r.AccountId, r.PartnerId, r.Currency, r.Side, r.ForeignBalance, r.BookBalance, r.Rate, r.Target, r.Excluded, r.ExcludedForeign, r.KeptBook, r.KeptRevision, r.KeptIssue, r.IsAdvance, r.Unresolved, Gain = counter.Gain?.Id, Loss = counter.Loss?.Id, counter.Direct }))))[..32];
         return (new FxRevaluationPlan(date, needed, missing, rows, rows.Where(r => r.Adjustment > 0).Sum(r => r.Adjustment!.Value),
             -rows.Where(r => r.Adjustment < 0).Sum(r => r.Adjustment!.Value), fingerprint, counter.Codes, counter.Direct), gl);
+
+        // Phần đã trích lập dự phòng của một khoản phải thu: lần đầu lấy theo giá trị ghi sổ lúc chọn; các lần sau mang nguyên số đã lưu, không chọn lại cũng vẫn giữ.
+        KeptPart? Kept(Settlement.OpenItem item, string name, string currency, decimal openForeign, FxExclusion? ex)
+        {
+            DomainException Bad(string why) => new(ErrorCodes.ValidationFailed, $"{name}: {why}");
+            string Text(decimal f, decimal b, DateOnly since) => $"Giữ nguyên {f.Vn(2)} {currency} = {b.Vn()} từ ngày {since.Vn()}";
+            if (ex?.ForeignAmount is { } n && (n < 0 || (n == 0 && !ex.Change) || n > openForeign || !MoneyMath.HasAtMostDecimals(n, MoneyMath.StorageScale)))
+                throw Bad($"phần không đánh giá lại phải lớn hơn 0 và không quá {openForeign.Vn(2)} {currency} còn mở.");
+            if (ex?.KeptBook is { } kb && (kb < 0 || !MoneyMath.HasAtMostDecimals(kb, dp))) throw Bad("giá trị ghi sổ gốc của phần giữ nguyên không hợp lệ.");
+            if (history!.At(item.JournalLineId, openForeign) is not { } found)
+            {
+                if (ex is null || (ex.ForeignAmount is null && ex.Allocation is null)) return null;
+                if (ex.Change || ex.Allocation is not null || ex.KeptBook is not null) throw Bad("khoản này chưa có phần giữ nguyên để đổi.");
+                var first = FxSettlementMath.BookValue(openForeign, item.Open, ex.ForeignAmount!.Value, dp);
+                return new(ex.ForeignAmount.Value, first, date, 1, ex.Reason?.Trim(), true, Text(ex.ForeignAmount.Value, first, date));
+            }
+            var (b, issue) = found;
+            if (issue == FxKeptIssue.Payment && ex?.Allocation is { } how)
+            {
+                if (ex.Change || ex.ForeignAmount is not null || ex.KeptBook is not null) throw Bad("chọn cách trừ phần thanh toán thì không nhập số khác.");
+                var o = FxKeptParts.Options(b, openForeign, dp, foreignDecimals.GetValueOrDefault(currency, 2)).FirstOrDefault(x => x.Allocation == how) ?? throw Bad("cách trừ phần thanh toán không hợp lệ.");
+                return new(o.Foreign, o.Book, b.Since, b.Revision + 1, ex.Reason?.Trim(), true, Text(o.Foreign, o.Book, b.Since));
+            }
+            if (ex?.Allocation is not null) throw Bad("khoản này không có thanh toán một phần cần chọn cách trừ.");
+            if (ex is { Change: true, ForeignAmount: { } to })
+            {
+                if (issue == FxKeptIssue.Verify ? to > 0 && ex.KeptBook is not > 0 : ex.KeptBook is not null)
+                    throw Bad(issue == FxKeptIssue.Verify ? "hồ sơ cũ thiếu cơ sở, phải nhập cả giá trị ghi sổ gốc của phần giữ nguyên." : "giá trị ghi sổ của phần giữ nguyên lấy theo căn cứ đã lưu, không nhập lại.");
+                var book = to == 0 ? 0 : issue == FxKeptIssue.Verify ? ex.KeptBook!.Value : FxKeptParts.BookFor(b, to, openForeign, item.Open, dp);
+                return new(to, book, b.Foreign == 0 ? date : b.Since, b.Revision + 1, ex.Reason?.Trim(), true, to == 0 ? "Không còn giữ nguyên phần đã trích lập dự phòng" : Text(to, book, b.Foreign == 0 ? date : b.Since));
+            }
+            if (issue == FxKeptIssue.Payment)
+            {
+                // Chưa chọn cách trừ: mặc định theo tỷ lệ (kế toán trưởng quyết 01/01/2027). Vẫn kèm các cách khác để kế toán đổi, và nói rõ trên dòng.
+                var options = FxKeptParts.Options(b, openForeign, dp, foreignDecimals.GetValueOrDefault(currency, 2));
+                var o = options.Single(x => x.Allocation == FxKeptAllocation.Proportional);
+                if (ex?.ForeignAmount is { } typed && typed != o.Foreign)
+                    throw Bad($"khoản nợ đã thu một phần, đang giữ nguyên {o.Foreign.Vn(2)} {currency} theo tỷ lệ; muốn đổi thành {typed.Vn(2)} thì chọn đổi phần giữ nguyên và ghi quyết định.");
+                return new(o.Foreign, o.Book, b.Since, b.Revision + 1, b.Reason, false, $"{Text(o.Foreign, o.Book, b.Since)}; khoản nợ đã thu một phần, mặc định trừ theo tỷ lệ") { Options = options };
+            }
+            if (issue == FxKeptIssue.Verify)
+                return new(0, 0, b.Since, b.Revision, b.Reason, false, $"Cần xác minh phần giữ nguyên (căn cứ ban đầu ngày {b.Since.Vn()}: {b.Foreign.Vn(2)} {currency} = {b.Book.Vn()}): {b.Problem}") { Issue = issue };
+            if (b.Foreign == 0)
+            {
+                if (ex?.ForeignAmount is not { } fresh) return new(0, 0, b.Since, b.Revision, b.Reason, false, null);
+                var value = FxSettlementMath.BookValue(openForeign, item.Open, fresh, dp);
+                return new(fresh, value, date, b.Revision + 1, ex.Reason?.Trim(), true, Text(fresh, value, date));
+            }
+            if (ex?.ForeignAmount is { } same && same != b.Foreign)
+                throw Bad($"đang giữ nguyên {b.Foreign.Vn(2)} {currency} từ ngày {b.Since.Vn()}; muốn đổi thành {same.Vn(2)} thì chọn đổi phần giữ nguyên và ghi quyết định.");
+            return new(b.Foreign, b.Book, b.Since, b.Revision, b.Reason, false, Text(b.Foreign, b.Book, b.Since));
+        }
 
         // Giá trị mới làm tròn về 0: cùng loại ngoại lệ với giá trị ghi sổ bằng 0.
         bool RoundsAway(Settlement.OpenItem item, string currency)
@@ -275,7 +352,7 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
             if (plan.MissingRates.Count > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Thiếu tỷ giá cuối kỳ cho: {string.Join(", ", plan.MissingRates)}.");
             if (expectedFingerprint is not null && expectedFingerprint != plan.Fingerprint)
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, "Số dư ngoại tệ hoặc tỷ giá đã khác bản xem trước; xem trước lại rồi mới ghi sổ.");
-            if (last is not null && last.RevaluationDate == date && plan.Gains + plan.Losses == 0)
+            if (last is not null && last.RevaluationDate == date && plan.Gains + plan.Losses == 0 && !plan.Rows.Any(r => r.KeptChanged || r.Unresolved))
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Đã đánh giá lại ngày {date:dd/MM/yyyy} và không có chênh mới để chạy bổ sung.");
             if (plan.Rows.FirstOrDefault(r => r.Unresolved) is { } open)
                 throw new DomainException(ErrorCodes.ValidationFailed, $"{open.OriginVoucherNumber ?? open.VoucherNumber}: {open.Note}.");
@@ -286,7 +363,8 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
             };
             // Lưu đủ mọi dòng, kể cả dòng không đổi giá trị: bảng giải trình đọc lại từ đây, không tính lại từ sổ đã có phát sinh sau đó.
             var result = plan.Rows.Select(r => new FxRunRow(r.AccountCode, r.PartnerId, r.VoucherNumber, r.OriginVoucherNumber, r.Currency, r.ForeignBalance, r.BookBalance, r.Target, r.Adjustment, r.Excluded,
-                r.JournalLineId, r.AccountId, r.PartnerCode, r.BookRate, r.Rate, r.Note, r.IsAdvance, r.DueDate, r.JournalLineId is { } lid ? reasons.GetValueOrDefault(lid) ?? (r.Excluded && r.IsAdvance ? AdvanceNote : null) : null, r.ExcludedForeign)).ToList();
+                r.JournalLineId, r.AccountId, r.PartnerCode, r.BookRate, r.Rate, r.Note, r.IsAdvance, r.DueDate, r.KeptRevision > 0 ? r.KeptReason : r.JournalLineId is { } lid ? reasons.GetValueOrDefault(lid) ?? (r.Excluded && r.IsAdvance ? AdvanceNote : null) : null, r.ExcludedForeign,
+                r.KeptRevision > 0 ? r.KeptBook : null, r.KeptSince, r.KeptRevision)).ToList();
             // TT99 TK 413 mục 4.2: báo cáo kết quả trình bày số thuần giữa tổng lãi và tổng lỗ của lần đánh giá lại, nên chỉ một bên doanh thu hoặc chi phí tài chính nhận số thuần.
             var (up, down) = counter.Direct ? (Math.Max(plan.Gains - plan.Losses, 0), Math.Max(plan.Losses - plan.Gains, 0)) : (plan.Gains, plan.Losses);
             if (up > 0) gl.Add(new VoucherLineInput(gain.Id, Side.Credit, up, Description: "Lãi chênh lệch tỷ giá do đánh giá lại"));
@@ -360,17 +438,21 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
     {
         ctx.Require(Permissions.ReportView);
         var last = await db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId && r.Status == FxRunStatus.Active && r.RevaluationDate == date)
-            .OrderByDescending(r => r.CreatedAt).FirstOrDefaultAsync();
+            .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).FirstOrDefaultAsync();
         if (last is null) return null;
         var rates = JsonSerializer.Deserialize<List<FxRate>>(last.RatesJson) ?? [];
         var rows = string.IsNullOrEmpty(last.ResultJson) ? [] : JsonSerializer.Deserialize<List<FxRunRow>>(last.ResultJson) ?? [];
-        var exclusions = rows.Where(r => r.Excluded && r.LineId is not null && !(r.IsAdvance && r.Reason == AdvanceNote))
-            .Select(r => new FxExclusion(r.LineId!.Value, r.Reason, r.ExcludedForeign != 0 && r.ExcludedForeign != r.ForeignBalance ? r.ExcludedForeign : null)).ToList();
-        var refundable = rows.Where(r => r.IsAdvance && !r.Excluded && r.LineId is not null).Select(r => new FxRefundable(r.LineId!.Value, r.Reason)).ToList();
         try
         {
-            var (plan, _) = await PlanAsync(ctx, date, rates, exclusions, refundable);
-            return new(last.Id, last.CreatedAt, plan.Gains + plan.Losses, plan.MissingRates, null);
+            var dp = await db.Companies.Where(c => c.Id == ctx.CompanyId).Join(db.Currencies, c => c.FunctionalCurrency, c => c.Code, (_, c) => c.DecimalPlaces).FirstAsync();
+            var history = await FxKeptParts.LoadAsync(db, ctx.CompanyId, date, dp);
+            // Phần nợ đã dự phòng tự mang sang; khoản ứng trước, khoản làm tròn về 0 thì dùng lại lựa chọn cũ trên dòng đang mở thay cho dòng lúc chạy.
+            var exclusions = rows.Where(r => r.Excluded && r.LineId is { } id && !history.Tracks(history.Current(id)) && !(r.IsAdvance && r.Reason == AdvanceNote))
+                .Select(r => new FxExclusion(history.Current(r.LineId!.Value), r.Reason)).ToList();
+            var refundable = rows.Where(r => r.IsAdvance && !r.Excluded && r.LineId is not null).Select(r => new FxRefundable(history.Current(r.LineId!.Value), r.Reason)).ToList();
+            var (plan, _) = await PlanAsync(ctx, date, rates, exclusions, refundable, history, replay: true);
+            var kept = plan.Rows.Where(r => r.KeptIssue != FxKeptIssue.None).Select(r => $"{r.OriginVoucherNumber ?? r.VoucherNumber}: {r.Note}").ToList();
+            return new(last.Id, last.CreatedAt, plan.Gains + plan.Losses, plan.MissingRates, kept.Count == 0 ? null : string.Join("; ", kept) + ".");
         }
         catch (DomainException e) { return new(last.Id, last.CreatedAt, null, [], e.Message); }
     }
