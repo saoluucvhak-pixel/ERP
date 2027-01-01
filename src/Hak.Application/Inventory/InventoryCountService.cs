@@ -251,8 +251,9 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
         {
             var (quantity, value) = draft ? book.GetValueOrDefault(l.ItemId, (0m, 0m)) : (l.BookQuantity ?? 0, l.BookValue);
             var diff = l.CountedQuantity - quantity; var i = items[l.ItemId];
+            // Giá trị hàng thừa chỉ có nghĩa khi đếm thừa; dòng khớp hay thiếu mà còn giá trị (màn cũ gửi kèm) thì không hiện, không in.
             decimal? worth = diff == 0 ? 0 : diff > 0 && l.SurplusValue is { } s ? s : quantity > 0 && value is { } v ? MoneyMath.Round(v / quantity * diff, dp) : null;
-            return new InventoryCountLineView(l.LineNo, l.ItemId, i.Code, i.Name, i.Unit, quantity, showValues ? value : null, l.CountedQuantity, diff, l.DamagedQuantity, showValues ? worth : null, l.SurplusValue, l.CounterAccountId, l.Cause, StockService.LotsOf(l.LotsJson) is { Count: > 0 } lots ? lots : null);
+            return new InventoryCountLineView(l.LineNo, l.ItemId, i.Code, i.Name, i.Unit, quantity, showValues ? value : null, l.CountedQuantity, diff, l.DamagedQuantity, showValues ? worth : null, diff > 0 ? l.SurplusValue : null, l.CounterAccountId, l.Cause, StockService.LotsOf(l.LotsJson) is { Count: > 0 } lots ? lots : null);
         }).ToList();
         var listed = c.Lines.Select(l => l.ItemId).ToHashSet();
         var pending = draft ? await db.StockDocuments.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && d.Status == StockDocumentStatus.Draft && d.PostingDate <= c.CountDate && (d.WarehouseId == c.WarehouseId || d.ToWarehouseId == c.WarehouseId))
