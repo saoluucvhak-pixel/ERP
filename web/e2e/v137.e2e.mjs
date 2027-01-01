@@ -41,6 +41,19 @@ test('FX-A, FX-B: tỷ giá riêng của ngân hàng và phần nợ đã dự p
   await panel.getByRole('button', { name: 'Xem trước đánh giá lại' }).click()
   await row.waitFor()
   assert.match(await row.textContent(), /251\.800\.000.*25\.300.*251\.800\.000(?!.*1\.)/)
+  // Đổi tỷ giá cùng ngày: nói ngay thao tác phải làm, không cho ghi.
+  await panel.locator('label:has-text("số dư Nợ") input').first().fill('25400')
+  await panel.getByRole('button', { name: 'Xem trước đánh giá lại' }).click()
+  await visible(page, 'text=/Hủy lần đánh giá lại ngày .* rồi chạy lại một lần/')
+  assert.ok(await post.isDisabled(), 'khác tỷ giá lần trước thì không ghi được')
+  await panel.locator('label:has-text("số dư Nợ") input').first().fill('25300')
+  // Bảng giải trình: phần giữ nguyên, phần được đánh giá, lũy kế.
+  const explain = page.locator('section.panel', { hasText: 'Bảng giải trình chênh lệch tỷ giá' })
+  await explain.getByRole('button', { name: 'Lập bảng' }).click()
+  const line = explain.locator('table', { hasText: 'Chi tiết từng khoản' }).locator('tbody tr', { hasText: kh.code })
+  await line.waitFor()
+  assert.match(await line.textContent(), /4\.000 USD = 100\.000\.000150\.000\.000.*1\.800\.0001\.800\.000/)
+  await shot(explain, 'giai-trinh-ty-gia')
   // Đổi phần giữ nguyên theo quyết định mới: còn 2.000 USD = 50.000.000, 8.000 USD theo 25.300.
   await debts.getByRole('button', { name: 'Đổi phần giữ nguyên' }).click()
   await debts.getByLabel(/Phần giữ nguyên mới/).fill('2000')

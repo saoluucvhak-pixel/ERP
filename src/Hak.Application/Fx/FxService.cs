@@ -53,7 +53,11 @@ public sealed record FxRunRow([property: JsonPropertyName("account")] string Acc
 
 /// <summary>NeededRates: loại tiền phải nhập tỷ giá chung; MissingRates: loại còn thiếu. RevaluationAccount: tài khoản sẽ nhận chênh lệch (trống = chưa ánh xạ). Direct: năm áp dụng TT99, ghi số thuần thẳng vào doanh thu, chi phí tài chính.</summary>
 public sealed record FxRevaluationPlan(DateOnly Date, IReadOnlyList<string> NeededRates, IReadOnlyList<string> MissingRates, IReadOnlyList<FxRevaluationRow> Rows,
-    decimal Gains, decimal Losses, string Fingerprint, string? RevaluationAccount = null, bool Direct = false);
+    decimal Gains, decimal Losses, string Fingerprint, string? RevaluationAccount = null, bool Direct = false)
+{
+    /// <summary>Đã có lần đánh giá lại cùng ngày với bộ tỷ giá khác: không chạy bổ sung được, kèm thao tác phải làm. Null khi ghi được.</summary>
+    public string? RateConflict { get; init; }
+}
 
 /// <summary>
 /// Foreign-currency monetary items (master prompt: FX). Balances are tracked per (account, partner, currency) from the
@@ -109,7 +113,9 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
     public async Task<FxRevaluationPlan> PreviewAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, IReadOnlyCollection<FxExclusion>? exclusions = null, IReadOnlyCollection<FxRefundable>? refundable = null)
     {
         ctx.Require(Permissions.ReportView);
-        return (await PlanAsync(ctx, date, rates, exclusions ?? [], refundable ?? [])).Plan;
+        var plan = (await PlanAsync(ctx, date, rates, exclusions ?? [], refundable ?? [])).Plan;
+        // Chưa nhập tỷ giá nào là đang xem số dư, chưa phải định chạy lại.
+        return rates.Count > 0 && await LastActiveAsync(ctx.CompanyId) is { } last && last.RevaluationDate == date ? plan with { RateConflict = RateConflict(last, rates) } : plan;
     }
 
     /// <summary>Phần giữ nguyên của một khoản trong lần đang tính. Changed: căn cứ hoặc số giữ đổi ở lần này nên phải lưu dù không có chênh lệch.</summary>
@@ -342,9 +348,7 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                 throw new DomainException(ErrorCodes.InvalidStateTransition,
                     $"Đã đánh giá lại tỷ giá ngày {last.RevaluationDate:dd/MM/yyyy}; hủy lần đó trước nếu cần đánh giá lại từ ngày sớm hơn.");
             // Cùng ngày: lần chạy bổ sung phần chênh của chứng từ ghi sau lần trước (quyết định 18). Số dư đã đánh giá chỉ còn chênh của phần mới, nên phải dùng đúng bộ tỷ giá của lần trước.
-            if (last is not null && last.RevaluationDate == date && !SameRates(JsonSerializer.Deserialize<List<FxRate>>(last.RatesJson) ?? [], rates))
-                throw new DomainException(ErrorCodes.InvalidStateTransition,
-                    $"Đã đánh giá lại ngày {date:dd/MM/yyyy}: lần chạy bổ sung phải dùng đúng tỷ giá của lần đó. Muốn đổi tỷ giá thì hủy lần đó rồi chạy lại.");
+            if (last is not null && last.RevaluationDate == date && RateConflict(last, rates) is { } conflict) throw new DomainException(ErrorCodes.InvalidStateTransition, conflict);
             var counter = await CounterAsync(ctx.CompanyId, date);
             if (counter.Gain is not { } gain || counter.Loss is not { } loss) throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {counter.Missing}.");
 
@@ -422,6 +426,23 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
     private Task<FxRevaluationRun?> LastActiveAsync(Guid companyId)
         => db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == FxRunStatus.Active)
             .OrderByDescending(r => r.RevaluationDate).ThenByDescending(r => r.CreatedAt).FirstOrDefaultAsync();
+
+    /// <summary>
+    /// Thao tác khi bộ tỷ giá của lần đã chạy không dùng tiếp được (thêm loại tiền, thêm tỷ giá riêng của ngân hàng, đổi tỷ giá): hủy lần đó kèm lý do rồi chạy lại một lần.
+    /// Một câu dùng chung cho bảng kiểm đóng kỳ, xem trước và lúc ghi sổ.
+    /// </summary>
+    public static string RerunGuide(DateOnly date)
+        => $"Hủy lần đánh giá lại ngày {date.Vn()} kèm lý do (người có quyền đảo chứng từ), rồi chạy lại một lần với đủ tỷ giá ở màn Ngoại tệ. Không chạy bổ sung được vì lần bổ sung phải dùng đúng bộ tỷ giá cũ.";
+
+    private static string? RateConflict(FxRevaluationRun last, IReadOnlyList<FxRate> rates)
+    {
+        var used = JsonSerializer.Deserialize<List<FxRate>>(last.RatesJson) ?? [];
+        if (SameRates(used, rates)) return null;
+        var added = rates.Where(r => r.AccountId is null && !used.Any(u => u.AccountId is null && u.Currency.Equals(r.Currency, StringComparison.OrdinalIgnoreCase))).Select(r => r.Currency.ToUpperInvariant()).ToList();
+        var old = string.Join("; ", used.Where(u => u.AccountId is null).Select(u => u.DebitBalanceRate == u.CreditBalanceRate ? $"{u.Currency} {u.DebitBalanceRate.Vn(6)}" : $"{u.Currency} {u.DebitBalanceRate.Vn(6)} / {u.CreditBalanceRate.Vn(6)}"));
+        var why = added.Count > 0 ? $"thêm tỷ giá {string.Join(", ", added)}" : rates.Any(r => r.AccountId is not null) || used.Any(u => u.AccountId is not null) ? "tỷ giá chung hoặc tỷ giá riêng của ngân hàng khác lần đó" : "tỷ giá khác lần đó";
+        return $"Đã đánh giá lại ngày {last.RevaluationDate.Vn()} với tỷ giá khác ({why}{(old.Length > 0 ? $"; lần đó dùng {old}" : "")}). {RerunGuide(last.RevaluationDate)}";
+    }
 
     private static bool SameRates(IReadOnlyList<FxRate> a, IReadOnlyList<FxRate> b)
     {

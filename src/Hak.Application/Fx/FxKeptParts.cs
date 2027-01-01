@@ -32,6 +32,9 @@ internal sealed class FxKeptParts
     private readonly HashSet<Guid> _replaced = [];
     private readonly Dictionary<Guid, Guid> _next = [];
 
+    /// <summary>Lần chạy đầu tiên làm sai căn cứ của từng khoản: dùng cho báo cáo chỉ đọc về dữ liệu cũ.</summary>
+    public List<(FxRevaluationRun Run, FxRunRow Row, FxKeptBasis Basis)> Suspects { get; } = [];
+
     public bool Tracks(Guid lineId) => _history.ContainsKey(lineId);
 
     /// <summary>Dòng đang mở thay cho <paramref name="lineId"/> sau các lần đánh giá lại; chính nó khi chưa bị thay.</summary>
@@ -108,10 +111,12 @@ internal sealed class FxKeptParts
             return kept == 0 ? null : new(kept, keptBook, foreign, run.RevaluationDate, 1, r.Reason);
         var (b, issue) = before;
         if (issue == FxKeptIssue.None && kept == b.Foreign && keptBook == b.Book) return b with { LineForeign = foreign };
-        return b with
+        var wrong = b with
         {
             LineForeign = foreign,
             Problem = b.Problem ?? $"lần đánh giá lại ngày {run.RevaluationDate.Vn()} tính phần giữ nguyên {kept.Vn(2)} {r.Currency} theo {keptBook.Vn()}, không theo căn cứ ban đầu",
         };
+        if (b.Problem is null) Suspects.Add((run, r, wrong));
+        return wrong;
     }
 }

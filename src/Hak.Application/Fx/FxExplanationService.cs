@@ -19,13 +19,19 @@ public enum FxExplainKind { Receipt = 1, Payment = 2, Offset = 3, Revaluation = 
 /// Difference có dấu: dương là lãi, âm là lỗ. Foreign, Before, After của dòng đánh giá lại giữ dấu số dư (Nợ dương).
 /// </summary>
 public sealed record FxExplainRow(FxExplainKind Kind, Guid? JournalLineId, string AccountCode, Guid? PartnerId, string? PartnerCode, string? OriginNumber, DateOnly Date, DateOnly? DueDate,
-    string Currency, decimal Foreign, decimal? BookRate, decimal Before, decimal? Rate, decimal After, decimal Discount, decimal Difference, bool Reversal, Guid? VoucherId, string? VoucherNumber, string? Note);
+    string Currency, decimal Foreign, decimal? BookRate, decimal Before, decimal? Rate, decimal After, decimal Discount, decimal Difference, bool Reversal, Guid? VoucherId, string? VoucherNumber, string? Note,
+    decimal KeptForeign = 0, decimal KeptBook = 0, decimal? Cumulative = null);
+
+/// <summary>Dấu hiệu cần kế toán xem lại trong dữ liệu đã ghi sổ; chỉ đọc, không kèm bút toán điều chỉnh. KeptPart: lần đánh giá lại tính sai phần đã dự phòng. NotCash: thu, chi ngoại tệ không vào tài khoản tiền. Amount của KeptPart là chênh ước tính, trống khi không đủ cơ sở.</summary>
+public sealed record FxReviewRow(FxReviewKind Kind, DateOnly Date, Guid? VoucherId, string? VoucherNumber, string AccountCode, string? PartnerCode, string? OriginNumber, string Currency, decimal Foreign, decimal? Amount, string Note);
+public enum FxReviewKind { KeptPart = 1, NotCash = 2 }
 
 public sealed record FxExcludedRow(string AccountCode, string? PartnerCode, string? OriginNumber, DateOnly Date, string Currency, decimal Foreign, decimal Book, string Reason, string By);
 public sealed record FxMissingRow(string AccountCode, string? PartnerCode, string? OriginNumber, string Currency, decimal Foreign, decimal Book);
 /// <summary>Rounding = số tiền ghi sổ trừ nguyên tệ nhân tỷ giá chưa làm tròn.</summary>
 public sealed record FxRoundingRow(string VoucherNumber, string Item, string Currency, decimal Foreign, decimal Rate, decimal Amount, decimal Rounding);
-public sealed record FxCurrencyTotal(string Currency, decimal RealizedGain, decimal RealizedLoss, decimal UnrealizedGain, decimal UnrealizedLoss);
+/// <summary>DiscountGiven, DiscountReceived (chiết khấu cho khách, được nhà cung cấp cho) và Rounding chỉ để xem riêng, không nằm trong lãi, lỗ tỷ giá.</summary>
+public sealed record FxCurrencyTotal(string Currency, decimal RealizedGain, decimal RealizedLoss, decimal UnrealizedGain, decimal UnrealizedLoss, decimal DiscountGiven = 0, decimal DiscountReceived = 0, decimal Rounding = 0);
 public sealed record FxOtherEntry(Guid VoucherId, string VoucherNumber, DateOnly Date, string Description, decimal Amount);
 /// <summary>Đối chiếu một nhóm tài khoản với sổ cái (Có trừ Nợ). Difference phải bằng 0. Other: phát sinh khác trên cùng tài khoản, không thuộc bảng này. Closed: đã kết chuyển.</summary>
 public sealed record FxLedgerCheck(string Name, IReadOnlyList<string> Accounts, decimal Explained, decimal Ledger, decimal Difference, decimal Other, IReadOnlyList<FxOtherEntry> OtherEntries, decimal Closed);
@@ -35,6 +41,7 @@ public sealed record FxExplanation(DateOnly From, DateOnly To, string Functional
     decimal RealizedGain, decimal RealizedLoss, decimal UnrealizedGain, decimal UnrealizedLoss, IReadOnlyList<FxExcludedRow> Excluded, bool RevaluedAtEnd, IReadOnlyList<FxMissingRow> Missing,
     IReadOnlyList<FxRoundingRow> Roundings, IReadOnlyList<FxLedgerCheck> Checks, IReadOnlyList<FxRateSource> Sources)
 {
+    public IReadOnlyList<FxReviewRow> Review { get; init; } = [];
     public decimal Net => RealizedGain - RealizedLoss + UnrealizedGain - UnrealizedLoss;
 }
 
@@ -62,10 +69,11 @@ public sealed class FxExplanationService(HakDbContext db, FxService fx)
         var totals = rows.GroupBy(r => r.Currency).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g =>
         {
             var real = g.Where(r => r.Kind != FxExplainKind.Revaluation).ToList(); var rev = g.Where(r => r.Kind == FxExplainKind.Revaluation).ToList();
-            return new FxCurrencyTotal(g.Key, Gain(real), Loss(real), Gain(rev), Loss(rev));
+            return new FxCurrencyTotal(g.Key, Gain(real), Loss(real), Gain(rev), Loss(rev), real.Where(r => r.Kind == FxExplainKind.Receipt).Sum(r => r.Discount), real.Where(r => r.Kind == FxExplainKind.Payment).Sum(r => r.Discount),
+                roundings.Where(r => r.Currency == g.Key).Sum(r => r.Rounding));
         }).ToList();
         return new FxExplanation(from, to, functional.Code, rows, totals, totals.Sum(t => t.RealizedGain), totals.Sum(t => t.RealizedLoss), totals.Sum(t => t.UnrealizedGain), totals.Sum(t => t.UnrealizedLoss),
-            excluded, endRevalued, missing, roundings, await ChecksAsync(ctx.CompanyId, from, to, rows), sources);
+            excluded, endRevalued, missing, roundings, await ChecksAsync(ctx.CompanyId, from, to, rows), sources) { Review = await ReviewAsync(ctx.CompanyId, from, to, functional.DecimalPlaces) };
 
         static decimal Gain(List<FxExplainRow> l) => l.Where(r => r.Difference > 0).Sum(r => r.Difference);
         static decimal Loss(List<FxExplainRow> l) => -l.Where(r => r.Difference < 0).Sum(r => r.Difference);
@@ -156,6 +164,15 @@ public sealed class FxExplanationService(HakDbContext db, FxService fx)
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == companyId).Select(p => new { p.Id, p.Code }).ToDictionaryAsync(p => p.Id, p => p.Code);
         var dp = await db.Companies.Where(c => c.Id == companyId).Join(db.Currencies, c => c.FunctionalCurrency, c => c.Code, (_, c) => c.DecimalPlaces).FirstAsync();
         var excluded = new List<FxExcludedRow>(); var sources = new List<FxRateSource>();
+        // Lũy kế chênh lệch đánh giá lại của từng khoản gốc, kể cả các lần trước khoảng ngày đang xem; mỗi lần đánh giá mở dòng nợ mới nên phải truy về dòng gốc.
+        var earlier = (await db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == FxRunStatus.Active && r.RevaluationDate < from).Select(r => r.ResultJson).ToListAsync())
+            .SelectMany(j => JsonSerializer.Deserialize<List<FxRunRow>>(j) ?? []).ToList();
+        var lineIds = earlier.Concat(runs.SelectMany(r => JsonSerializer.Deserialize<List<FxRunRow>>(r.ResultJson) ?? [])).Where(r => r.LineId is not null).Select(r => r.LineId!.Value).Distinct().ToList();
+        var origins = await new SettlementService(db, null!, null!).OriginLinesAsync(companyId, lineIds);
+        object Root(FxRunRow r) => r.LineId is { } l ? origins.TryGetValue(l, out var o) ? o.LineId : l : (r.Account, r.PartnerId, r.Currency);
+        var cumulative = new Dictionary<object, decimal>();
+        decimal Add(FxRunRow r) => cumulative[Root(r)] = cumulative.GetValueOrDefault(Root(r)) + (r.Excluded ? 0 : r.Adjustment ?? 0);
+        foreach (var r in earlier) Add(r);
         var lastOfDay = runs.GroupBy(r => r.RevaluationDate).ToDictionary(g => g.Key, g => g.Last().Id);
         foreach (var run in runs)
         {
@@ -171,15 +188,40 @@ public sealed class FxExplanationService(HakDbContext db, FxService fx)
                 // Chạy bổ sung cùng ngày lưu lại đủ mọi khoản: chỉ lấy phần giữ nguyên ở lần cuối của ngày để không lặp.
                 if ((keptForeign != 0 || r.Excluded) && !(r.LineId is not null && run.Id != lastOfDay[run.RevaluationDate]))
                     excluded.Add(new FxExcludedRow(r.Account, partner, r.Origin ?? r.Item, run.RevaluationDate, r.Currency, keptForeign, keptBook, string.IsNullOrWhiteSpace(r.Reason) ? "Lần chạy cũ không lưu lý do" : r.Reason, users.GetValueOrDefault(run.CreatedBy, "")));
+                var total = Add(r);
                 if (r.Excluded) continue;
                 if (r.Target is not { } target || r.Adjustment is not { } adjustment) continue;
                 var rate = r.Rate ?? (r.ForeignBalance == 0 ? null : rates.Where(x => x.AccountId is null && x.Currency.Equals(r.Currency, StringComparison.OrdinalIgnoreCase)).Select(x => (decimal?)(r.ForeignBalance > 0 ? x.DebitBalanceRate : x.CreditBalanceRate)).FirstOrDefault());
                 rows.Add(new FxExplainRow(FxExplainKind.Revaluation, r.LineId, r.Account, r.PartnerId, partner, r.Origin ?? r.Item, run.RevaluationDate, r.DueDate, r.Currency, r.ForeignBalance,
-                    r.BookRate ?? Unit(r.Book, r.ForeignBalance), r.Book, rate, target, 0, adjustment, false, run.VoucherId, number, r.Note));
+                    r.BookRate ?? Unit(r.Book, r.ForeignBalance), r.Book, rate, target, 0, adjustment, false, run.VoucherId, number, r.Note, keptForeign, keptBook, total));
                 if (rate is { } used && r.ForeignBalance != 0) AddRounding(roundings, number ?? "", r.Origin ?? r.Item ?? r.Account, r.Currency, r.ForeignBalance - keptForeign, used, target - keptBook);
             }
         }
         return (excluded, sources);
+    }
+
+    /// <summary>Chỉ liệt kê, không ghi gì: lần đánh giá lại cũ tính lại phần đã dự phòng, và chứng từ thu, chi ngoại tệ còn hiệu lực mà tiền ghi vào tài khoản không phải tiền.</summary>
+    private async Task<List<FxReviewRow>> ReviewAsync(Guid companyId, DateOnly from, DateOnly to, int dp)
+    {
+        var suspects = (await FxKeptParts.LoadAsync(db, companyId, to, dp)).Suspects.Where(x => x.Run.RevaluationDate >= from).ToList();
+        var ids = suspects.Where(x => x.Run.VoucherId is not null).Select(x => x.Run.VoucherId!.Value).ToList();
+        var numbers = await db.Vouchers.AsNoTracking().Where(v => ids.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number);
+        var list = suspects.Select(x =>
+        {
+            // Giá trị đúng = phần giữ theo căn cứ gốc + phần còn lại theo tỷ giá của lần đó.
+            var foreign = Math.Abs(x.Row.ForeignBalance);
+            decimal? gap = x.Row.Target is { } target && x.Row.Rate is { } rate && x.Basis.Foreign <= foreign ? Math.Abs(target) - x.Basis.Book - MoneyMath.Convert(foreign - x.Basis.Foreign, rate, dp) : null;
+            return new FxReviewRow(FxReviewKind.KeptPart, x.Run.RevaluationDate, x.Run.VoucherId, x.Run.VoucherId is { } v ? numbers.GetValueOrDefault(v) : null, x.Row.Account, x.Row.PartnerCode, x.Row.Origin ?? x.Row.Item, x.Row.Currency, x.Row.ForeignBalance, gap,
+                $"Căn cứ gốc giữ {x.Basis.Foreign.Vn(2)} {x.Row.Currency} = {x.Basis.Book.Vn()}; {x.Basis.Problem}");
+        }).ToList();
+        var notCash = await (from v in db.Vouchers.AsNoTracking()
+                             join l in db.VoucherLines.AsNoTracking() on v.Id equals l.VoucherId
+                             join a in db.Accounts.AsNoTracking() on l.AccountId equals a.Id
+                             where v.CompanyId == companyId && v.Status == VoucherStatus.Posted && v.PostingDate >= @from && v.PostingDate <= to && l.SettleJournalLineId == null && l.ForeignAmount != null && a.CashKind == Hak.Domain.Catalog.CashKind.None
+                                   && (v.SourceSystem == FxPaymentService.Source || (v.SourceSystem == PaymentDiscountService.Source && v.SourceId!.StartsWith("FX:")))
+                             select new { v.Id, v.Number, v.PostingDate, a.Code, l.ForeignCurrency, l.ForeignAmount, l.Amount }).ToListAsync();
+        list.AddRange(notCash.Select(x => new FxReviewRow(FxReviewKind.NotCash, x.PostingDate, x.Id, x.Number, x.Code, null, null, x.ForeignCurrency!, x.ForeignAmount!.Value, x.Amount, $"Tiền thu, chi ghi vào TK {x.Code}, không phải tài khoản tiền")));
+        return list.OrderBy(r => r.Date).ThenBy(r => r.VoucherNumber, StringComparer.Ordinal).ToList();
     }
 
     private async Task<List<FxLedgerCheck>> ChecksAsync(Guid companyId, DateOnly from, DateOnly to, List<FxExplainRow> rows)

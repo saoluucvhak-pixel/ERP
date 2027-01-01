@@ -189,7 +189,8 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
             if (stale is { Stale: true })
                 Add("FX_REVALUATION", "Confirm", "Đánh giá lại ngoại tệ cuối năm đã chạy", 1, stale.Pending is { } pend ? Math.Abs(pend) : null,
                     stale.Problem is { } why ? $"Không kiểm lại được lần đánh giá lại ngày {periodEnd.Vn()}: {why} Xem lại ở màn Ngoại tệ."
-                    : $"Lần đánh giá lại ngày {periodEnd.Vn()} đã cũ: có chứng từ ngoại tệ ghi sau lần chạy{(stale.NewCurrencies.Count > 0 ? $" (thêm loại tiền {string.Join(", ", stale.NewCurrencies)})" : "")}, còn chênh {stale.Pending!.Value.Vn()} chưa đánh giá. Chạy bổ sung phần chênh cùng ngày với cùng tỷ giá, hoặc ghi lý do.", "fx");
+                    : stale.NewCurrencies.Count > 0 ? $"Lần đánh giá lại ngày {periodEnd.Vn()} đã cũ: sổ có số dư {string.Join(", ", stale.NewCurrencies)} mà lần đó chưa nhập tỷ giá. {Hak.Application.Fx.FxService.RerunGuide(periodEnd)} Hoặc ghi lý do."
+                    : $"Lần đánh giá lại ngày {periodEnd.Vn()} đã cũ: có chứng từ ngoại tệ ghi sau lần chạy, còn chênh {stale.Pending!.Value.Vn()} chưa đánh giá. Chạy bổ sung phần chênh cùng ngày với cùng tỷ giá, hoặc ghi lý do.", "fx");
             else
                 Add("FX_REVALUATION", Sev(!done, "Confirm"), "Đánh giá lại ngoại tệ cuối năm đã chạy", done ? 0 : 1, null, done ? "" : "Sổ có phát sinh ngoại tệ nhưng chưa đánh giá lại tại ngày cuối năm tài chính.", "fx");
         }

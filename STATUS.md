@@ -1,3 +1,9 @@
+## ERP 27 nhóm 3: cảnh báo và bảng giải trình tỷ giá — 01/01/2027
+
+`AWAITING_REAL_DATA_VALIDATION`. Hướng dẫn hủy rồi chạy lại khi thêm loại tiền hoặc đổi tỷ giá; bảng giải trình thêm phần giữ nguyên, phần được đánh giá, lũy kế, chiết khấu, làm tròn; danh sách chỉ đọc các dấu hiệu sai trong dữ liệu cũ. Không migration, không bút toán tự động.
+
+Chi tiết: `docs/audit/2027-01-01-erp27-3-canh-bao-bao-cao.md`.
+
 ## ERP 27 nhóm 1: phần nợ đã dự phòng giữ đúng giá trị khi đánh giá lại ngoại tệ — 01/01/2027
 
 `AWAITING_REAL_DATA_VALIDATION`. Phần giữ nguyên tự mang sang mọi lần đánh giá sau với đúng giá trị ghi sổ gốc; thu một phần thì mặc định trừ theo tỷ lệ, kế toán đổi được; hồ sơ cũ thiếu cơ sở thì phải xác minh trước khi ghi. Không migration, không sửa bút toán cũ.
