@@ -1,3 +1,4 @@
+import { ExportButton } from './common'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, type Period, type Voucher } from './api'
 import { askConfirm } from './ask'
@@ -60,6 +61,12 @@ export function OverheadAllocationPanel({ periods }: { periods: Period[] }) {
         <button className="primary" disabled={busy || !preview} onClick={save}>Lập chứng từ phân bổ</button>
         {options.current && <button disabled={busy} onClick={async () => { if (await askConfirm('Bỏ cách phân bổ của kỳ này?', 'Các tài khoản sẽ chuyển hết về một tài khoản dở dang theo bộ quy tắc kết chuyển.', 'Bỏ phân bổ')) run(async () => { await post('/closing/overhead/clear', { periodId }); setInfo('Đã bỏ cách phân bổ của kỳ.'); await load() }, { exclusive: true }) }}>Bỏ phân bổ</button>}</div></>}
     {preview && <div aria-label="Xem trước phân bổ chi phí chung">
+      <ExportButton showCurrency fileName="Phan_bo_627" sheet="Chi phí chung" title="Phân bổ chi phí sản xuất chung"
+        subtitle={periods.find(p => p.id === periodId)?.startDate + ' · ' + BASIS_VI[preview.basis] + ' · Xem trước'} warnings={preview.notes}
+        columns={[{ header: 'Đối tượng' }, { header: 'TK dở dang' }, { header: 'Trọng số', numeric: true }, { header: 'Tỷ lệ %', numeric: true }, { header: 'Phân bổ', numeric: true }]}
+        rows={preview.objects.map(x => [x.code + ' – ' + x.name, x.wipCode, x.weight, x.percent, x.amount])} totals={[['Cộng', '', null, null, preview.total]]}
+        sections={[{ name: 'Chi tiết theo tài khoản', columns: [{ header: 'Tài khoản' }, { header: 'Đối tượng' }, { header: 'Số tiền', numeric: true }],
+          rows: preview.accounts.flatMap(a => a.parts.map(p => [a.code, preview.objects.find(x => x.costObjectId === p.costObjectId)?.code, p.amount])) }]} />
       {preview.notes.map(n => <div key={n} className="msg">{n}</div>)}
       <div className="scroll"><table className="grid"><thead><tr><th>Tài khoản</th>{preview.objects.map(o => <th key={o.costObjectId} className="num">{o.code} ({o.wipCode})</th>)}<th className="num">Cộng</th></tr></thead>
         <tbody><tr><td>{BASIS_VI[preview.basis]}</td>{preview.objects.map(o => <td key={o.costObjectId} className="num">{formatMoney(o.weight)} · {formatMoney(o.percent)}%</td>)}<td /></tr>

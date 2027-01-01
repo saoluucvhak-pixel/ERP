@@ -116,3 +116,8 @@ test('ERP 26: biên bản số dư ban đầu tải đủ mục dùng lại củ
   assert.deepEqual(asked, ['SUBLEDGER@2026-01-01'])
   assert.deepEqual([all[0].code, all[0].title, all[0].lines.length, detailRows(all, 'all').length], ['OPENING_SUBLEDGER', 'Công nợ đầu kỳ', 201, 201])
 })
+
+test('ERP31: từ chối phiên bản kho mới cùng số dòng', async () => {
+  const i = { ...item('OPENING_INVENTORY', 'Difference', [line('Difference')], 2), dataVersion: 'A' }
+  await assert.rejects(openingFull([i], '2026-01-01', async () => ({ ...i, dataVersion: 'B' })), /thay đổi/)
+})

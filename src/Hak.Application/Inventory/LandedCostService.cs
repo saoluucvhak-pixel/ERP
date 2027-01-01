@@ -57,7 +57,7 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     {
         ctx.Require(Permissions.VoucherView);
         var query = from l in db.JournalLines.AsNoTracking() join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id join a in db.Accounts on l.AccountId equals a.Id
-                    where l.CompanyId == ctx.CompanyId && l.AccountId == accountId && l.Side == Side.Debit && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null && v.SourceSystem != Source
+                    where l.CompanyId == ctx.CompanyId && l.AccountId == accountId && !db.Items.Any(i => i.CompanyId == ctx.CompanyId && i.InventoryAccountId == l.AccountId) && l.Side == Side.Debit && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null && v.SourceSystem != Source
                           && v.PostingDate >= first && v.PostingDate <= last && a.CashKind == CashKind.None && a.OpenItemNature == OpenItemNature.None
                     orderby v.PostingDate descending, v.Number descending, l.LineNo, l.Id
                     select new { l.Id, VoucherId = v.Id, v.Number, v.PostingDate, a.Code, l.PartnerId, Text = l.Description ?? v.Description, l.Amount };
@@ -79,12 +79,13 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     }
 
     /// <summary>Dòng phiếu nhập mua đã ghi sổ. Không đưa vào: phiếu hàng bán trả lại, thành phẩm sản xuất, tồn đầu kỳ (không có nhà cung cấp).</summary>
-    public async Task<IReadOnlyList<LandedCostReceiptOption>> ReceiptOptionsAsync(SessionContext ctx, DateOnly first, DateOnly last)
+    public async Task<IReadOnlyList<LandedCostReceiptOption>> ReceiptOptionsAsync(SessionContext ctx, DateOnly first, DateOnly last, DateOnly? asOf = null)
     {
         ctx.Require(Permissions.VoucherView);
+        if (asOf is { } cutoff && last > cutoff) last = cutoff;
         var rows = await PurchaseLines(ctx.CompanyId).Where(x => x.Doc.PostingDate >= first && x.Doc.PostingDate <= last)
             .OrderByDescending(x => x.Doc.PostingDate).ThenByDescending(x => x.Doc.Number).ThenBy(x => x.Line.LineNo).ThenBy(x => x.Line.Id).Take(OptionLimit).ToListAsync();
-        var values = await ValuesAsync(ctx.CompanyId, rows);
+        var values = await ValuesAsync(ctx.CompanyId, rows, asOf ?? last);
         var names = await PartnerNamesAsync(rows.Select(r => r.Doc.PartnerId));
         return rows.Select(r => new LandedCostReceiptOption(r.Doc.Id, r.Doc.Number, r.Doc.PostingDate, r.Line.LineNo, r.Item.Code, r.Item.Name, r.Item.Unit, r.Warehouse.Code, r.Doc.PartnerId is { } p ? names.GetValueOrDefault(p) : null, r.Line.Quantity, values[r.Line.Id])).ToList();
     }
@@ -279,7 +280,7 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
         var docIds = doc.Targets.Select(t => t.StockDocumentId).Distinct().ToList();
         var found = (await PurchaseLines(companyId).Where(x => docIds.Contains(x.Doc.Id)).ToListAsync()).ToDictionary(x => (x.Doc.Id, x.Line.LineNo));
         var rows = doc.Targets.OrderBy(t => t.LineNo).Select(t => (Target: t, Row: found[(t.StockDocumentId, t.StockLineNo)])).ToList();
-        var values = await ValuesAsync(companyId, rows.Select(r => r.Row).ToList());
+        var values = await ValuesAsync(companyId, rows.Select(r => r.Row).ToList(), doc.PostingDate);
         var dp = await (from c in db.Companies join x in db.Currencies on c.FunctionalCurrency equals x.Code where c.Id == companyId select x.DecimalPlaces).FirstAsync();
         var total = doc.Sources.Sum(s => s.Amount);
         var weights = rows.Select(r => doc.Basis == LandedCostBasis.Quantity ? r.Row.Line.Quantity : values[r.Row.Line.Id]).ToList();
@@ -333,11 +334,14 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     }
 
     /// <summary>Giá trị hàng của dòng phiếu nhập trước chi phí mua: phần đã có hóa đơn theo tiền hàng trên hóa đơn, phần chưa có theo giá phiếu nhập.</summary>
-    private async Task<Dictionary<Guid, decimal>> ValuesAsync(Guid companyId, IReadOnlyList<ReceiptLine> rows)
+    private async Task<Dictionary<Guid, decimal>> ValuesAsync(Guid companyId, IReadOnlyList<ReceiptLine> rows, DateOnly asOf)
     {
         var ids = rows.Select(r => r.Doc.Id).Distinct().ToList();
         var invoiced = (await (from l in db.CommercialInvoiceLines.AsNoTracking() join i in db.CommercialInvoices on l.InvoiceId equals i.Id
-                               where i.CompanyId == companyId && i.Kind == InvoiceKind.Purchase && i.Purpose == InvoicePurpose.Normal && i.Status == InvoiceStatus.Posted && l.StockDocumentId != null && ids.Contains(l.StockDocumentId.Value)
+                               where i.CompanyId == companyId && i.PostingDate <= asOf && i.Kind == InvoiceKind.Purchase && i.Purpose == InvoicePurpose.Normal && l.StockDocumentId != null
+                                     && (i.Status == InvoiceStatus.Posted || (i.Status == InvoiceStatus.Reversed &&
+                                         db.Vouchers.Any(v => v.CompanyId == companyId && v.ReversesVoucherId == i.VoucherId && v.PostingDate > asOf)))
+                                     && ids.Contains(l.StockDocumentId.Value)
                                select new { l.StockDocumentId, l.StockLineNo, l.ReceiptValue, l.FunctionalAmount, l.AdvanceDifference }).ToListAsync()).ToLookup(x => (x.StockDocumentId!.Value, x.StockLineNo!.Value));
         return rows.ToDictionary(r => r.Line.Id, r => (r.Line.Amount ?? 0) + invoiced[(r.Doc.Id, r.Line.LineNo)].Sum(x => x.FunctionalAmount + (x.AdvanceDifference ?? 0) - (x.ReceiptValue ?? r.Line.Amount ?? 0)));
     }
@@ -355,13 +359,14 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
         var lineIds = input.Sources.Select(s => s.JournalLineId).ToList();
         var lines = await (from l in db.JournalLines.AsNoTracking() join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id join a in db.Accounts on l.AccountId equals a.Id
                            where l.CompanyId == companyId && lineIds.Contains(l.Id)
-                           select new { l.Id, l.Side, l.Amount, v.Number, v.Status, v.PostingDate, v.ReversesVoucherId, v.SourceSystem, a.Code, a.CashKind, a.OpenItemNature }).ToDictionaryAsync(x => x.Id);
+                           select new { l.Id, l.Side, l.Amount, Inventory = db.Items.Any(i => i.CompanyId == companyId && i.InventoryAccountId == l.AccountId), v.Number, v.Status, v.PostingDate, v.ReversesVoucherId, v.SourceSystem, a.Code, a.CashKind, a.OpenItemNature }).ToDictionaryAsync(x => x.Id);
         var used = await UsedAsync(companyId, lineIds, self);
         var assets = await AssetLinesAsync(lineIds);
         foreach (var s in input.Sources)
         {
             if (!lines.TryGetValue(s.JournalLineId, out var l)) throw new DomainException(ErrorCodes.NotFound, "Dòng chi phí không tồn tại.");
             if (l.Status != VoucherStatus.Posted || l.ReversesVoucherId is not null) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {l.Number} chưa ghi sổ hoặc đã đảo.");
+            if (l.Inventory) throw new DomainException(ErrorCodes.ValidationFailed, "Không dùng dòng tài khoản hàng tồn kho làm nguồn chi phí mua hàng.");
             if (l.Side != Side.Debit || l.CashKind != CashKind.None || l.OpenItemNature != OpenItemNature.None || l.SourceSystem == Source) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng tài khoản {l.Code} của {l.Number} không phải chi phí mua (cần dòng ghi Nợ, không phải tiền hay công nợ).");
             if (assets.Contains(l.Id)) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng của {l.Number} đã là nguyên giá của thẻ tài sản.");
             if (l.PostingDate > input.PostingDate) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày phân bổ không được trước ngày của chứng từ chi phí {l.Number} ({l.PostingDate.Vn()}).");

@@ -43,6 +43,7 @@ export function TrialBalanceView() {
         <label><input type="checkbox" checked={rollup} onChange={e => setRollup(e.target.checked)} /> Cộng dồn TK tổng hợp</label>
         <button className="primary" onClick={load} disabled={busy}>Xem</button>
         <ExportButton fileName={`BCDPS_${from}_${to}`} sheet="BCĐPS" title="Bảng cân đối số phát sinh" subtitle={`Từ ngày ${from.split('-').reverse().join('/')} đến ngày ${to.split('-').reverse().join('/')}`} disabled={!ready}
+          dataRows={lines.filter(r => !r.isGroup).map(r => [r.accountCode, r.accountName, ...amounts(r)])}
           columns={trialBalanceColumns} form={formLines('S06-DN', data?.head.regime)}
           rows={lines.map(r => [r.accountCode, '  '.repeat(r.level ?? 0) + r.accountName, ...amounts(r)])}
           totals={t ? [['', 'Tổng cộng', t.totalOpeningDebit, t.totalOpeningCredit, t.totalPeriodDebit, t.totalPeriodCredit, t.totalClosingDebit, t.totalClosingCredit]] : undefined}

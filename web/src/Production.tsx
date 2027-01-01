@@ -1,3 +1,4 @@
+import { ExportButton } from './common'
 import { choices } from './active'
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { get, post, type Period } from './api'
@@ -104,6 +105,14 @@ export function PeriodCostingView() {
           })}>Tính giá thành</button>
         </div>
         {preview && <>
+          <ExportButton showCurrency fileName="Gia_thanh_ky" sheet="Giá thành kỳ" title="Bảng tính giá thành"
+            subtitle={objName(pick.costObjectId) + ' · ' + periods.find(p => p.id === pick.periodId)?.startDate + ' · Xem trước'} warnings={preview.warnings}
+            columns={[{ header: 'Khoản mục' }, { header: 'Giá trị', numeric: true }]}
+            rows={[['Dư trước khi tính', preview.wipBalanceBefore], ['Dở dang cuối kỳ', preview.closingWip], ['Định phí không hấp thụ', preview.overhead?.unabsorbed ?? '0'], ['Sản lượng', preview.outputQuantity], ['Tổng giá thành', preview.actualCost], ['Giá thành đơn vị', preview.unitCost], ['Chênh lệch', preview.difference]]}
+            sections={[{ name: 'Nguồn chi phí', columns: [{ header: 'Chứng từ' }, { header: 'Ngày' }, { header: 'Diễn giải' }, { header: 'Số tiền', numeric: true }],
+              rows: preview.sources.map(x => [x.voucherNumber, x.date, x.description, x.amount]) },
+            { name: 'Nhập thành phẩm', columns: [{ header: 'Phiếu' }, { header: 'Ngày' }, { header: 'Tạm tính', numeric: true }, { header: 'Thực tế', numeric: true }, { header: 'Điều chỉnh', numeric: true }],
+              rows: preview.receipts.map(r => [r.documentNumber, r.date, r.value, r.target, r.adjustment]) }]} />
           <table className="grid"><tbody>
             <tr><td>Số dư TK dở dang cuối kỳ (trước khi tính)</td><td className="num">{formatMoney(preview.wipBalanceBefore)}</td></tr>
             <tr><td>Giá trị thành phẩm đã nhập theo giá kế hoạch</td><td className="num">{formatMoney(preview.provisionalValue)}</td></tr>
@@ -129,6 +138,9 @@ export function PeriodCostingView() {
 
       <section className="panel">
         <h3>Các lần tính giá thành</h3>
+        <ExportButton showCurrency fileName="Lich_su_gia_thanh" sheet="Lịch sử giá thành" title="Các lần tính giá thành" subtitle="Số liệu từng lần tính, bao gồm lần đã hủy"
+          columns={[{ header: 'Đối tượng' }, { header: 'Ngày đầu kỳ' }, { header: 'Trạng thái' }, { header: 'Sản lượng', numeric: true }, { header: 'Tổng giá thành', numeric: true }, { header: 'Đơn giá', numeric: true }, { header: 'Dở dang cuối', numeric: true }, { header: 'Chênh lệch', numeric: true }]}
+          rows={runs.map(r => [objName(r.costObjectId), r.periodStart, r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy', r.outputQuantity, r.actualCost, r.unitCost, r.closingWip, r.difference])} />
         <div className="scroll"><table className="grid"><thead><tr><th>Đối tượng</th><th>Kỳ</th><th className="num">Sản lượng</th><th className="num">Giá thành</th><th className="num">Đơn vị</th><th className="num">Dở dang cuối</th><th className="num">Dưới công suất</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{runs.map(r => <tr key={r.id}><td>{objName(r.costObjectId)}</td><td>{formatMonth(r.periodStart)}</td><td className="num">{formatMoney(r.outputQuantity)}</td>
             <td className="num">{formatMoney(r.actualCost)}</td><td className="num">{formatMoney(r.unitCost)}</td><td className="num">{formatMoney(r.closingWip)}</td><td className="num">{r.unabsorbedOverhead !== '0' && `${formatMoney(r.unabsorbedOverhead)} (${formatMoney(r.capacityPercent ?? '')}%)`}</td>

@@ -156,3 +156,15 @@ test('tiêu đề ba tầng gộp đúng ô; dòng chữ cuối mẫu nằm trư
   for (const m of [`A${head}:A${head + 2}`, `B${head}:D${head}`, `B${head + 1}:C${head + 1}`, `D${head + 1}:D${head + 2}`]) assert.ok(shown.includes(`<mergeCell ref="${m}"/>`), m)
   assert.ok(shown.indexOf('Lý do giảm') > shown.indexOf('Máy') && shown.indexOf('Lý do giảm') < shown.indexOf('Người ghi sổ'))
 })
+
+test('ERP31: giữ mã, dữ liệu phân tích không cộng cha, tổng phụ và chân trang hợp lệ', () => {
+  const row = ['2026-03-01', '100']
+  const cols = [{ header: 'Mã' }, { header: 'Tiền', numeric: true }]
+  const f = parts(buildReport('S', cols, [['Cha', '100'], row], { ...INFO, title: 'A'.repeat(118) + '& B',
+    dataRows: [row], sections: [{ name: 'Ngoại tệ', columns: cols, rows: [row], totals: [['Cộng', '100']] }] }))
+  assert.match(f.get(SHOWN)!, /&amp;&amp;/)
+  assert.match(f.get(SHOWN)!, /Ngoại tệ — Cộng · Tiền 100/)
+  assert.match(f.get(SHOWN)!, /Cha/)
+  assert.doesNotMatch(f.get(DATA)!, /Cha/)
+  for (const key of [DATA, SHOWN, 'xl/worksheets/sheet3.xml']) assert.match(f.get(key)!, /2026-03-01/)
+})

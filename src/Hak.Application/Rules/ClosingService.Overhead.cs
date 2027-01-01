@@ -214,6 +214,14 @@ public sealed partial class ClosingService
         var sets = await ActiveSetsAsync(db, companyId, period);
         var steps = sets.Count == 1 ? sets[0].Steps : [];
         var chosen = (input.BasisAccountIds ?? []).ToHashSet();
+        if (input.Basis == OverheadBasis.OutputQuantity)
+        {
+            var ids = objects.Select(o => o.ItemId).Distinct().ToList();
+            var units = await db.Items.AsNoTracking().Where(i => i.CompanyId == companyId && ids.Contains(i.Id)).Select(i => i.Unit).ToListAsync();
+            if (units.Count != ids.Count || units.Any(string.IsNullOrWhiteSpace) ||
+                units.Select(u => u.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
+                throw new DomainException(ErrorCodes.ValidationFailed, "Sản lượng khác đơn vị tính hoặc thiếu đơn vị. Hãy chọn tiêu thức khác hoặc nhập trọng số đã quy đổi.");
+        }
         var result = new List<(Guid Wip, decimal Weight)>();
         foreach (var o in objects)
         {
