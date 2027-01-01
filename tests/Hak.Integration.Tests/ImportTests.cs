@@ -101,7 +101,9 @@ public class ImportTests
         Assert.Equal(2_000_000m, Assert.Single(open).Open);
 
         var again = await s.CatalogImport.ImportOpeningBalancesAsync(h.Preparer, new(2026, 1, 1), null, rows, commit: false);
-        Assert.Contains(again.Notes, n => n.Contains("OPB"));
+        // Rà soát đợt 23: cùng tệp lần hai không còn chỉ là ghi chú; nêu chứng từ nghi trùng và phải ghi lý do (lô bổ sung) mới nhập được.
+        Assert.Contains(again.Issues, i => i.Field == "Nghi nhập trùng");
+        Assert.Contains(again.Suspects!, x => x.Contains(v.Number));
 
         // The OPB voucher of 01/01 is the opening balance of January, not a movement — trial balance and account ledger.
         var tb = await s.Ledger.TrialBalanceAsync(h.Auditor, new(2026, 1, 1), new(2026, 1, 31));

@@ -61,6 +61,7 @@ public sealed class SetupChecklistService(HakDbContext db, IClock clock)
             .Select(v => new { v.Number, v.Status }).ToListAsync();
         var posted = openings.Where(v => v.Status == VoucherStatus.Posted).Select(v => v.Number).OrderBy(n => n, StringComparer.Ordinal).ToList();
         var waiting = openings.Where(v => v.Status != VoucherStatus.Posted).Select(v => v.Number).OrderBy(n => n, StringComparer.Ordinal).ToList();
+        var (openingDone, openingDetail) = await OpeningAsync(ctx.CompanyId, posted, waiting);
 
         return new SetupChecklist(today, company.VatQuarterly, year is not null,
         [
@@ -76,10 +77,41 @@ public sealed class SetupChecklistService(HakDbContext db, IClock clock)
                 : drafts > 0 ? $"Có {drafts} bản nháp chưa kích hoạt." : "Chưa có bộ quy tắc nào đang hiệu lực."),
             new("approval", "Quy trình lập và duyệt", approvalDone, approval),
             new("operation", "Đủ quyền vận hành từ lập đến ghi sổ", operationDone, operation),
-            new("opening", "Năm tài chính và số dư đầu kỳ", year is not null && posted.Count > 0 && waiting.Count == 0,
-                year is null ? $"Chưa mở năm tài chính chứa ngày {today.Vn()}." : $"Năm {year} đã mở. " + (waiting.Count > 0 ? $"Chứng từ số dư đầu kỳ chưa ghi sổ: {string.Join(", ", waiting)}."
-                    : posted.Count > 0 ? $"Số dư đầu kỳ đã ghi sổ: {string.Join(", ", posted)}." : "Chưa có số dư đầu kỳ. Công ty mới thành lập, chưa có số dư thì không cần làm phần này.")),
+            new("opening", "Năm tài chính và số dư đầu kỳ", year is not null && openingDone,
+                year is null ? $"Chưa mở năm tài chính chứa ngày {today.Vn()}." : $"Năm {year} đã mở. " + openingDetail),
         ]);
+    }
+
+    /// <summary>
+    /// Số dư đầu kỳ chỉ coi là xong khi đợt chuyển số đã được người kiểm xác nhận (đối chiếu khớp tổng kiểm soát, đủ dữ liệu) hoặc công ty đã xác nhận không có số đầu kỳ,
+    /// và số dư tại ngày cắt không đổi sau lần kiểm. Có chứng từ số dư đầu kỳ đã ghi sổ chưa đủ để kết luận hoàn tất (rà soát đợt 23).
+    /// Đợt đã kiểm ở năm đầu tiên thì các năm sau không phải nhập lại số dư đầu kỳ.
+    /// </summary>
+    private async Task<(bool Done, string Detail)> OpeningAsync(Guid companyId, List<string> posted, List<string> waiting)
+    {
+        if (waiting.Count > 0) return (false, $"Chứng từ số dư đầu kỳ chưa ghi sổ: {string.Join(", ", waiting)}.");
+        var batch = await db.OpeningBatches.AsNoTracking().Where(b => b.CompanyId == companyId && b.Status != OpeningBatch.Cancelled)
+            .OrderByDescending(b => b.Status == OpeningBatch.Checked).ThenByDescending(b => b.Cutoff).FirstOrDefaultAsync();
+        if (batch is null)
+            return (false, posted.Count > 0
+                ? $"Số dư đầu kỳ đã ghi sổ ({string.Join(", ", posted)}) nhưng chưa khai đợt chuyển số có tổng kiểm soát từ hệ thống cũ nên chưa kết luận được là đủ và không nhập lặp. Khai đợt và kiểm ở màn Số dư ban đầu."
+                : "Chưa khai đợt chuyển số. Nhập số dư ban đầu theo đợt, hoặc công ty mới thành lập thì xác nhận không có số đầu kỳ ở màn Số dư ban đầu.");
+        if (batch.Status != OpeningBatch.Checked)
+            return (false, $"Đợt chuyển số {batch.Code} (ngày cắt {batch.Cutoff.Vn()}) đang khai, chưa được kiểm. Người kiểm xác nhận khi đối chiếu số dư ban đầu không còn chênh lệch.");
+        // Đổi sau lần kiểm: chứng từ số dư đầu kỳ hoặc chứng từ đảo của nó, chứng từ ghi trước ngày cắt, phiếu nhập tồn đầu kỳ (ghi Có TK trung gian của đợt) ghi sổ sau thời điểm kiểm.
+        var changed = await db.Vouchers.AsNoTracking()
+            .Where(v => v.CompanyId == companyId && v.PostedAt > batch.CheckedAt
+                        && (v.PostingDate < batch.Cutoff || v.VoucherType == VoucherTypes.OpeningBalance
+                            || (v.ReversesVoucherId != null && db.Vouchers.Any(o => o.Id == v.ReversesVoucherId && o.VoucherType == VoucherTypes.OpeningBalance))))
+            .Select(v => v.Number).Take(5).ToListAsync();
+        if (batch.ClearingAccountId is { } via)
+            changed.AddRange(await db.StockDocuments.AsNoTracking()
+                .Where(d => d.CompanyId == companyId && d.PostedAt > batch.CheckedAt && d.PostingDate <= batch.Cutoff && d.Lines.Any(l => l.CounterAccountId == via))
+                .Select(d => d.Number).Take(5).ToListAsync());
+        if (changed.Count > 0)
+            return (false, $"Đợt {batch.Code} đã kiểm nhưng sau đó có chứng từ ghi sổ vào ngày cắt hoặc trước ({string.Join(", ", changed)}): số dư ban đầu đã đổi, cần đối chiếu và kiểm lại.");
+        return (true, batch.NoOpening ? $"Đợt {batch.Code} xác nhận công ty không có số đầu kỳ: {batch.NoOpeningReason}"
+            : $"Đợt chuyển số {batch.Code} phiên bản {batch.Version} (ngày cắt {batch.Cutoff.Vn()}) đã kiểm khớp tổng kiểm soát." + (posted.Count > 0 ? $" Số dư đầu kỳ: {string.Join(", ", posted)}." : ""));
     }
 
     /// <summary>

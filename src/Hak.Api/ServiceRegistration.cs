@@ -52,6 +52,7 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Reconciliation.ReconciliationCenterService>();
         services.AddScoped<Hak.Application.Reconciliation.OpeningReconciliationService>();
         services.AddScoped<Hak.Application.Setup.SetupChecklistService>();
+        services.AddScoped<Hak.Application.Setup.OpeningBatchService>();
         services.AddScoped<Hak.Application.Reports.ReportTagReviewService>();
         services.AddScoped<SalesOrderCheckService>();
         services.AddScoped<ReorderService>();
