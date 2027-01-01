@@ -15,15 +15,16 @@ import { LoginSettings, type AccessInfo } from './LoginSettings'
 import { RemoteAccess } from './RemoteAccess'
 import { TwoFactorPanel } from './TwoFactor'
 import { IntegrationStatus } from './IntegrationStatus'
+import { ageText, issueLabel, originLabel, restoreChoice, rowState, type BackupIssue, type BackupRow } from './backupstatus'
 
 interface Me { id: string; userName: string; fullName: string; isSystemAdmin: boolean }
 interface Grant { companyId: string; companyCode: string; roleCode: string; roleName: string }
 interface UserRow { id: string; userName: string; fullName: string; isActive: boolean; isSystemAdmin: boolean; lockedUntil: string | null; grants: Grant[]; hasTotp?: boolean }
 interface RoleRow { code: string; name: string; permissions: string[] }
 interface Company { id: string; code: string; name: string; requireDistinctApprover: boolean; taxCode?: string | null; address?: string | null }
-interface BackupInfo { fileName: string; size: number; createdAt: string; databaseBytes: number; databaseSha256: string; note: string }
 interface Verification { fileName: string; integrity: string; systemAuditChainOk: boolean; isValid: boolean; restoredPath: string | null; restoredDatabase: string | null; restoredAttachmentsPath: string | null; attachmentCount: number; missingAttachments: number
-  companies: { companyCode: string; vouchers: number; journalEntries: number; brokenAuditSeq: number | null }[] }
+  databaseValid: boolean; attachmentStatus: string; recoveryReady: boolean; issues: BackupIssue[]; issueCount: number; rescueOnly: boolean; restoreState: string | null; restoreProblem: string | null; pendingAttachmentsPath: string | null
+  companies: { companyCode: string; vouchers: number; journalEntries: number; brokenAuditSeq: number | null; attachmentsExpected: number; attachmentsOk: number; attachmentsWithProblems: number }[] }
 /** Dữ liệu nhật ký lưu tiếng Việt dạng \u00F4…; khi hiện thì trả về chữ đọc được. Nội dung lưu và mã băm giữ nguyên. */
 const readable = (json: string | null) => (json ?? '').replace(/\\u([0-9a-fA-F]{4})/g, (raw, hex: string) => (parseInt(hex, 16) >= 0x80 ? String.fromCharCode(parseInt(hex, 16)) : raw))
 interface AuditRow { seq: number; at: string; userName: string | null; device: string | null; action: string; entityType: string; entityId: string | null; result: string; dataJson: string | null }
@@ -274,7 +275,14 @@ function Users({ me, reload }: { me: Me; reload: number }) {
 }
 
 interface AutoStatus { provider: string; directory: string; hasPassphrase: boolean; lastWarning: string | null; enabled: boolean; reason: string; time: string; copyPath: string | null; keepDays: number; nextRunLocal: string | null; lastSuccessUtc: string | null; lastFile: string | null
-  lastCopyOk: boolean | null; lastError: string | null; latestBackupUtc: string | null; latestFile: string | null; stale: boolean; count: number }
+  lastCopyOk: boolean | null; lastError: string | null; latestBackupUtc: string | null; latestFile: string | null; stale: boolean; staleReason: string | null; count: number
+  lastFullCreatedUtc: string | null; lastFullVerifiedUtc: string | null; lastFullFile: string | null; lastCopyVerifiedUtc: string | null; lastDrillUtc: string | null; copyStale: boolean; copyWarning: string | null
+  databaseKind: string; databaseWhere: string; attachmentsPath: string; attachmentsByConfiguration: boolean }
+interface Storage { freeBytes: number | null; backups: number; backupBytes: number; temporaryItems: number; temporaryBytes: number; staleTemporaryItems: number; restoredItems: number; restoredBytes: number; warning: string | null }
+interface PruneRow { fileName: string; delete: boolean; reason: string; createdAt: string | null; origin: string | null; full: boolean }
+interface RestoreCheck { packageProvider: string | null; currentProvider: string; providerOk: boolean; toolsOk: boolean; masterKeyConfigured: boolean; freeBytes: number | null; neededBytes: number; spaceOk: boolean; problems: string[] }
+const when = (utc: string | null | undefined) => utc ? new Date(utc).toLocaleString('vi-VN') : 'chưa có'
+const mb = (n: number | null | undefined) => n == null ? 'không rõ' : `${formatMoney(String(Math.round(n / 1024 / 1024)))} MB`
 
 /** Cấu hình sao lưu tự động của máy đang chạy ERP. Mật khẩu nhập hai lần: gõ nhầm một ký tự là mất mọi bản sao lưu về sau. */
 function AutoBackupForm({ auto, busy, onSave, onRun }: { auto: AutoStatus; busy: boolean; onSave: (v: { enabled: boolean; time: string; keepDays: number; copyPath: string | null; passphrase: string | null }) => void; onRun: () => void }) {
@@ -301,7 +309,7 @@ function AutoBackupForm({ auto, busy, onSave, onRun }: { auto: AutoStatus; busy:
         {auto.enabled && <button disabled={busy} onClick={onRun}>Chạy thử ngay</button>}
       </div>
       {problem && <p className="muted">{problem}</p>}
-      <p className="muted">Ghi mật khẩu ra giấy và cất riêng: khôi phục cần đúng mật khẩu này <strong>và</strong> tệp <code>secret.key</code> trong thư mục dữ liệu. ERP không tự chép <code>secret.key</code>: chép một lần ra nơi an toàn khác máy này. Đổi mật khẩu thì các bản cũ vẫn mở bằng mật khẩu cũ. Thư mục chép thêm nên nằm ngoài máy này (ổ USB, ổ mạng) để còn dữ liệu khi hỏng máy. Bản quá số ngày giữ sẽ tự xóa, luôn còn ít nhất 7 bản tự động; bản sao lưu làm tay không bị xóa.
+      <p className="muted">Ghi mật khẩu ra giấy và cất riêng: khôi phục cần đúng mật khẩu này <strong>và</strong> tệp <code>secret.key</code> trong thư mục dữ liệu. ERP không tự chép <code>secret.key</code>: chép một lần ra nơi an toàn khác máy này. Đổi mật khẩu thì các bản cũ vẫn mở bằng mật khẩu cũ. Thư mục chép thêm nên nằm ngoài máy này (ổ USB, ổ mạng) để còn dữ liệu khi hỏng máy. Bản theo lịch quá số ngày giữ sẽ tự xóa, nhưng luôn còn 7 bản lịch mới nhất, 7 bản đạt đủ mới nhất và bản đạt đủ gần nhất; bản làm tay, bản đã ghim và bản cũ không rõ nguồn không bao giờ tự xóa.
         {auto.provider === 'PostgreSQL' && ' Nhiều máy dùng chung dữ liệu thì chỉ bật trên một máy, nên là máy chủ.'}</p>
     </details>
   )
@@ -309,31 +317,56 @@ function AutoBackupForm({ auto, busy, onSave, onRun }: { auto: AutoStatus; busy:
 
 function Backups() {
   const [auto, setAuto] = useState<AutoStatus | null>(null)
-  const [list, setList] = useState<BackupInfo[]>([])
+  const [list, setList] = useState<BackupRow[]>([])
   const [pass, setPass] = useState('')
   const [note, setNote] = useState('')
   const [result, setResult] = useState<Verification | null>(null)
+  const [issues, setIssues] = useState<{ total: number; items: BackupIssue[]; skip: number } | null>(null)
+  const [pre, setPre] = useState<{ file: string; check: RestoreCheck } | null>(null)
+  const [external, setExternal] = useState<BackupRow[] | null>(null)
+  const [prune, setPrune] = useState<{ keepDays: number; primary: PruneRow[]; copy: PruneRow[] } | null>(null)
+  const [storage, setStorage] = useState<Storage | null>(null)
   const [saved, setSaved] = useState(0)
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
-  const load = useCallback(() => run(async () => { setList(await get<BackupInfo[]>('/admin/backups')); setAuto(await get<AutoStatus>('/admin/backups/auto-status')) }), [run])
+  const load = useCallback(() => run(async () => { setList(await get<BackupRow[]>('/admin/backups')); setAuto(await get<AutoStatus>('/admin/backups/auto-status')) }), [run])
   useEffect(() => { load() }, [load])
+  const showIssues = (file: string, skip: number) => run(async () => setIssues({ ...(await get<{ total: number; items: BackupIssue[] }>(`/admin/backups/issues?file=${encodeURIComponent(file)}&skip=${skip}&take=50`)), skip }))
   const check = async (fileName: string, restore: boolean) => {
     const p = await askText(`Mật khẩu của bản sao lưu ${fileName}`, '', { type: 'password' })
-    if (p) run(async () => { setInfo(''); setResult(await post<Verification>(`/admin/backups/${restore ? 'restore' : 'verify'}`, { fileName, passphrase: p })) })
+    if (p) run(async () => { setInfo(''); setIssues(null); setResult(await post<Verification>(`/admin/backups/${restore ? 'restore' : 'verify'}`, { fileName, passphrase: p })); await load() })
   }
+  const rescue = async (fileName: string) => {
+    const v = await askForm({ title: `Cứu riêng cơ sở dữ liệu từ ${fileName}`, note: 'Hồ sơ đính kèm của bản này chưa đủ. Cơ sở dữ liệu sẽ được giải ra vùng cách ly (rescue-…) kèm các tệp đã khớp, không dùng ngay làm dữ liệu chính. Lý do được ghi vào nhật ký.',
+      fields: [{ key: 'reason', label: 'Lý do cứu', type: 'textarea' }, { key: 'pass', label: 'Mật khẩu của bản sao lưu', type: 'password' }], ok: 'Cứu riêng CSDL' })
+    if (v?.reason.trim() && v.pass) run(async () => { setInfo(''); setResult(await post<Verification>('/admin/backups/restore', { fileName, passphrase: v.pass, rescueReason: v.reason })); await load() })
+  }
+  const pin = async (b: BackupRow) => {
+    if (b.pinned) { if (await askConfirm(`Bỏ ghim ${b.fileName}?`, 'Bản theo lịch đã bỏ ghim có thể bị tự dọn khi quá số ngày giữ.')) run(async () => { await post('/admin/backups/pin', { fileName: b.fileName, pinned: false }); await load() }); return }
+    const reason = await askText(`Lý do ghim ${b.fileName}`, '', { note: 'Bản đã ghim không bao giờ tự xóa, ví dụ bản trước khóa sổ năm hoặc trước nâng cấp.' })
+    if (reason?.trim()) run(async () => { await post('/admin/backups/pin', { fileName: b.fileName, pinned: true, reason }); await load() })
+  }
+  const full = ageText(auto?.lastFullCreatedUtc)
   return (
     <section className="panel" data-section="backup">
       <h3>Sao lưu / khôi phục (mã hóa AES-256)</h3>
-      <p className="muted">Bản sao lưu chứa toàn bộ dữ liệu mọi công ty, mã hóa bằng mật khẩu sao lưu — <strong>mất mật khẩu là mất bản sao lưu</strong>; lưu mật khẩu tách riêng. Khôi phục không ghi đè dữ liệu đang chạy: hệ thống giải mã, kiểm tra toàn vẹn và chuỗi nhật ký rồi tạo {auto?.provider === 'PostgreSQL' ? 'cơ sở dữ liệu' : 'file'} riêng để người vận hành chuyển sang.</p>
+      <p className="muted">Bản sao lưu chứa toàn bộ dữ liệu mọi công ty, mã hóa bằng mật khẩu sao lưu — <strong>mất mật khẩu là mất bản sao lưu</strong>; lưu mật khẩu tách riêng. Khôi phục không ghi đè dữ liệu đang chạy: hệ thống giải mã, đối chiếu cơ sở dữ liệu và từng tệp đính kèm với sổ rồi tạo {auto?.provider === 'PostgreSQL' ? 'cơ sở dữ liệu' : 'file'} riêng để người vận hành chuyển sang.</p>
       {auto && (auto.enabled
         ? <div className={`msg ${auto.lastError ? 'error' : 'ok'}`}>Sao lưu tự động: <strong>bật</strong>, mỗi ngày lúc {auto.time}{auto.copyPath ? `, chép thêm sang ${auto.copyPath}` : ', CHƯA chép ra ngoài máy này'}.
-            {auto.lastSuccessUtc ? ` Lần thành công gần nhất: ${new Date(auto.lastSuccessUtc).toLocaleString('vi-VN')} (${auto.lastFile}).` : ' Chưa chạy lần nào.'}
-            {auto.nextRunLocal && ` Lần tới: ${new Date(auto.nextRunLocal).toLocaleString('vi-VN')}.`}
+            {auto.nextRunLocal && ` Lần tới: ${when(auto.nextRunLocal)}.`}
             {auto.lastError && ` Lỗi: ${auto.lastError}`}</div>
         : <div className="msg error">Sao lưu tự động: <strong>chưa bật</strong>. {auto.reason !== 'Chưa bật.' && auto.reason} Dữ liệu chỉ nằm trên máy này; đặt mật khẩu và bấm "Lưu cài đặt" bên dưới để bật.</div>)}
+      {auto && <table className="grid" data-testid="backup-milestones"><tbody>
+        <tr><td>Bản tạo gần nhất</td><td>{when(auto.latestBackupUtc)}{auto.latestFile ? ` (${auto.latestFile})` : ''}</td></tr>
+        <tr><td>Bản kiểm tra đầy đủ gần nhất</td><td>{auto.lastFullCreatedUtc ? `tạo ${when(auto.lastFullCreatedUtc)} (${full}), kiểm tra ${when(auto.lastFullVerifiedUtc)}` : 'chưa có'}{auto.lastFullFile ? ` (${auto.lastFullFile})` : ''}</td></tr>
+        <tr><td>Chép ra ngoài đã kiểm</td><td>{auto.copyPath ? when(auto.lastCopyVerifiedUtc) : 'chưa khai nơi chép'}</td></tr>
+        <tr><td>Diễn tập phục hồi gần nhất</td><td>{when(auto.lastDrillUtc)}</td></tr>
+        <tr><td>Nơi đang lưu dữ liệu</td><td>{auto.databaseKind}: <code>{auto.databaseWhere}</code>; ảnh, tệp đính kèm: <code>{auto.attachmentsPath}</code></td></tr>
+      </tbody></table>}
+      {auto?.stale && <div className="msg error">{auto.staleReason ?? 'Đã quá 48 giờ chưa có bản sao lưu đã kiểm tra đầy đủ.'} Bấm "Sao lưu ngay" rồi "Kiểm tra", hoặc bật sao lưu tự động.</div>}
+      {auto?.copyStale && <div className="msg error">Quá 48 giờ chưa chép được bản đã kiểm ra {auto.copyPath}.</div>}
+      {auto?.copyWarning && <div className="msg error">{auto.copyWarning}</div>}
       {auto?.lastWarning && <div className="msg error">{auto.lastWarning}</div>}
-      {auto?.stale && <div className="msg error">Đã quá 48 giờ không có bản sao lưu nào{auto.latestBackupUtc ? ` (gần nhất ${new Date(auto.latestBackupUtc).toLocaleString('vi-VN')})` : ''}. Bấm "Sao lưu ngay" hoặc bật sao lưu tự động.</div>}
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       {auto && <AutoBackupForm key={JSON.stringify([auto.enabled, auto.time, auto.keepDays, auto.copyPath, auto.hasPassphrase, saved])} auto={auto} busy={busy}
@@ -341,29 +374,69 @@ function Backups() {
         onRun={() => run(async () => {
           setInfo(''); await post('/admin/backups/auto-run')
           const now = await get<AutoStatus>('/admin/backups/auto-status')
-          setAuto(now); setList(await get<BackupInfo[]>('/admin/backups'))
-          if (!now.lastError) setInfo(`Đã sao lưu và kiểm tra ${now.lastFile}${now.copyPath ? ', đã chép sang ' + now.copyPath : ''}.`)
+          setAuto(now); setList(await get<BackupRow[]>('/admin/backups'))
+          if (!now.lastError) setInfo(`Đã sao lưu và kiểm tra ${now.lastFile}${now.copyPath && now.lastCopyOk ? ', đã chép và đọc lại ở ' + now.copyPath : ''}.`)
         })} />}
       <h4>Sao lưu bằng tay</h4>
       <div className="form-row">
         <label>Mật khẩu sao lưu (≥ 12 ký tự) <input type="password" autoComplete="new-password" value={pass} onChange={e => setPass(e.target.value)} /></label>
         <label>Ghi chú <input value={note} onChange={e => setNote(e.target.value)} placeholder="Trước khi khóa sổ tháng…" /></label>
         <button className="primary" disabled={busy || pass.length < 12} onClick={() => run(async () => {
-          const b = await post<BackupInfo>('/admin/backups', { passphrase: pass, note }); setPass(''); setInfo(`Đã sao lưu ${b.fileName}.`); await load()
+          const b = await post<BackupRow>('/admin/backups', { passphrase: pass, note }); setPass('')
+          setInfo(`Đã sao lưu ${b.fileName}${b.attachmentStatus === 'Incomplete' ? ', nhưng lúc tạo đã thiếu hoặc sai tệp đính kèm' : ''}. Bấm "Kiểm tra" để có bản đạt đủ.`); await load()
         })}>Sao lưu ngay</button>
       </div>
-      <table className="grid"><thead><tr><th>File</th><th>Thời điểm</th><th className="num">Dung lượng</th><th>Ghi chú</th><th /></tr></thead>
-        <tbody>{list.map(b => <tr key={b.fileName}><td>{b.fileName}</td><td>{new Date(b.createdAt).toLocaleString('vi-VN')}</td><td className="num">{formatMoney(String(b.size))}</td><td>{b.note}</td>
+      <div className="scroll"><table className="grid"><thead><tr><th>File</th><th>Tạo lúc</th><th>Nguồn</th><th>Tình trạng</th><th>Kiểm tra lúc</th><th>Chép ngoài</th><th className="num">Dung lượng</th><th>Ghi chú</th><th /></tr></thead>
+        <tbody>{list.map(b => { const st = rowState(b); return <tr key={b.fileName}><td>{b.fileName}{b.pinned ? ' (ghim)' : ''}</td><td>{when(b.createdAt)}</td><td>{originLabel(b.origin)}</td>
+          <td style={{ color: `var(--${st.tone === 'error' ? 'danger' : st.tone})` }}>{st.text}</td><td>{b.lastVerify ? when(b.lastVerify.atUtc) : ''}</td><td>{b.lastCopyUtc ? when(b.lastCopyUtc) : ''}</td>
+          <td className="num">{formatMoney(String(b.size))}</td><td>{b.note}</td>
           <td style={{ display: 'flex', gap: 6 }}><button disabled={busy} onClick={() => check(b.fileName, false)}>Kiểm tra</button>
-            <button disabled={busy} onClick={() => check(b.fileName, true)}>Khôi phục ra {auto?.provider === 'PostgreSQL' ? 'cơ sở dữ liệu' : 'file'} mới</button></td></tr>)}</tbody></table>
-      {result && <div className={`msg ${result.isValid ? 'ok' : 'error'}`}>
-        {result.fileName}: toàn vẹn CSDL {result.integrity}; chuỗi nhật ký hệ thống {result.systemAuditChainOk ? 'nguyên vẹn' : 'BỊ HỎNG'}.
-        <ul>{result.companies.map(c => <li key={c.companyCode}>{c.companyCode}: {c.vouchers} chứng từ, {c.journalEntries} bút toán — chuỗi nhật ký {c.brokenAuditSeq == null ? 'nguyên vẹn' : `hỏng từ #${c.brokenAuditSeq}`}</li>)}</ul>
-        {result.restoredPath && <div>Đã khôi phục ra <code>{result.restoredPath}</code>. Dừng phần mềm, đặt <code>Hak:DatabasePath</code> trỏ tới file này rồi khởi động lại.</div>}
-        {result.restoredDatabase && <div>Đã khôi phục ra cơ sở dữ liệu <code>{result.restoredDatabase}</code>. Muốn dùng bản này: mọi người thoát phần mềm, rồi ở mỗi máy vào Nơi lưu dữ liệu, bấm Đổi mật khẩu, thông tin kết nối và nhập tên này. Máy khai bằng biến môi trường thì đổi <code>Database=</code> trong <code>ConnectionStrings__Hak</code>.</div>}
-        {result.restoredAttachmentsPath && <div>Ảnh, tệp đính kèm ({result.attachmentCount}) ở <code>{result.restoredAttachmentsPath}</code>: chép vào thư mục <code>attachments</code>.</div>}
-        {result.missingAttachments > 0 && <div>{result.missingAttachments} tệp đính kèm có trong sổ nhưng không có trong bản sao lưu.</div>}
+            <button disabled={busy} onClick={() => run(async () => setPre({ file: b.fileName, check: await get<RestoreCheck>(`/admin/backups/restore-check?file=${encodeURIComponent(b.fileName)}`) }))}>Chuẩn bị phục hồi</button>
+            <button disabled={busy} onClick={() => pin(b)}>{b.pinned ? 'Bỏ ghim' : 'Ghim'}</button></td></tr> })}</tbody></table></div>
+      {pre && <div className={`msg ${pre.check.problems.length === 0 ? 'ok' : 'error'}`} data-testid="restore-check">
+        <strong>Chuẩn bị phục hồi {pre.file}</strong>: gói {pre.check.packageProvider ?? 'không ghi chế độ'}, phần mềm đang chạy {pre.check.currentProvider}; công cụ {pre.check.toolsOk ? 'sẵn sàng' : 'chưa sẵn sàng'};
+        khóa chủ {pre.check.masterKeyConfigured ? 'có' : 'CHƯA CÓ'}; chỗ trống {mb(pre.check.freeBytes)} / cần khoảng {mb(pre.check.neededBytes)}.
+        {pre.check.problems.length > 0 && <ul>{pre.check.problems.map(p => <li key={p}>{p}</li>)}</ul>}
+        <div className="form-row"><button disabled={busy || !pre.check.providerOk || !pre.check.spaceOk} onClick={() => check(pre.file, true)}>Kiểm tra rồi phục hồi ra {auto?.provider === 'PostgreSQL' ? 'cơ sở dữ liệu' : 'file'} riêng</button>
+          <button disabled={busy} onClick={() => rescue(pre.file)}>Chỉ cứu riêng CSDL…</button><button onClick={() => setPre(null)}>Đóng</button></div>
+        <p className="muted">Bước này không ghi gì: chỉ đọc phần đầu gói và kiểm tra máy. Phục hồi luôn giải ra vùng riêng; chuyển sang dùng bản phục hồi làm theo hướng dẫn vận hành, sau khi đã đối chiếu số liệu.</p>
       </div>}
+      {result && <div className={`msg ${result.recoveryReady ? 'ok' : 'error'}`} data-testid="backup-result">
+        {result.fileName}: cơ sở dữ liệu <strong>{result.databaseValid ? 'đạt' : 'KHÔNG ĐẠT'}</strong> (toàn vẹn {result.integrity}, chuỗi nhật ký hệ thống {result.systemAuditChainOk ? 'nguyên vẹn' : 'BỊ HỎNG'});
+        hồ sơ đính kèm <strong>{result.attachmentStatus === 'Complete' ? 'đủ và đúng' : result.attachmentStatus === 'None' ? 'không có tệp' : 'CHƯA ĐỦ'}</strong>;
+        {result.recoveryReady ? ' sẵn sàng phục hồi.' : restoreChoice(result) === 'rescue' ? ' chỉ cứu riêng được cơ sở dữ liệu.' : ' không phục hồi được.'}
+        <ul>{result.companies.map(c => <li key={c.companyCode}>{c.companyCode}: {c.vouchers} chứng từ, {c.journalEntries} bút toán, chuỗi nhật ký {c.brokenAuditSeq == null ? 'nguyên vẹn' : `hỏng từ #${c.brokenAuditSeq}`}; tệp đính kèm {c.attachmentsOk}/{c.attachmentsExpected} khớp{c.attachmentsWithProblems > 0 ? `, ${c.attachmentsWithProblems} có vấn đề` : ''}</li>)}</ul>
+        {result.issueCount > 0 && <div>{result.issueCount} nguyên nhân: <ul>{result.issues.slice(0, 5).map((i, n) => <li key={n}>{issueLabel(i.kind)}{i.company ? ` (${i.company})` : ''}: {i.message}</li>)}</ul>
+          <button disabled={busy} onClick={() => showIssues(result.fileName, 0)}>Xem đủ danh sách</button></div>}
+        {result.restoredPath && <div>{result.rescueOnly ? 'Đã cứu riêng cơ sở dữ liệu ra' : 'Đã khôi phục ra'} <code>{result.restoredPath}</code>.{result.rescueOnly ? ' Đây là bản cứu trong vùng cách ly, không đưa vào sử dụng khi chưa đối chiếu và bổ sung hồ sơ.' : ' Dừng phần mềm, đặt Hak:DatabasePath trỏ tới file này rồi khởi động lại, sau khi đã đối chiếu số liệu theo hướng dẫn vận hành.'}</div>}
+        {result.restoredDatabase && <div>{result.rescueOnly ? 'Đã cứu riêng ra cơ sở dữ liệu' : 'Đã khôi phục ra cơ sở dữ liệu'} <code>{result.restoredDatabase}</code>. Muốn dùng bản này: mọi người thoát phần mềm, rồi ở mỗi máy vào Nơi lưu dữ liệu, bấm Đổi mật khẩu, thông tin kết nối và nhập tên này. Máy khai bằng biến môi trường thì đổi <code>Database=</code> trong <code>ConnectionStrings__Hak</code>.</div>}
+        {result.restoredAttachmentsPath && <div>Ảnh, tệp đính kèm đã khớp sổ ở <code>{result.restoredAttachmentsPath}</code>. Khi chuyển sang bản phục hồi, thư mục ảnh đang dùng là <code>{auto?.attachmentsPath}</code>{auto?.attachmentsByConfiguration ? ' (khai bằng Hak:AttachmentsPath)' : ''}: dùng thư mục phục hồi thay cho nó, không chép trộn vào thư mục cũ.</div>}
+        {result.restoreState === 'partial' && <div><strong>Phục hồi dở:</strong> {result.restoreProblem}
+          <div className="form-row"><button disabled={busy} onClick={() => run(async () => { await post('/admin/backups/restore-resume', { fileName: result.fileName }); setResult({ ...result, restoreState: 'complete', restoreProblem: null }); setInfo('Đã chuyển xong ảnh, tệp đính kèm.'); await load() })}>Tiếp tục</button>
+            <button disabled={busy} onClick={async () => { if (await askConfirm('Quay lui lần phục hồi này?', 'Xóa đúng các tệp, thư mục do lần phục hồi này tạo. Dữ liệu đang chạy và bản sao lưu không bị đụng.', 'Quay lui', true)) run(async () => { await post('/admin/backups/restore-rollback', { fileName: result.fileName }); setResult(null); setInfo('Đã quay lui lần phục hồi.'); await load() }) }}>Quay lui</button></div></div>}
+        {result.missingAttachments > 0 && <div>{result.missingAttachments} tệp đính kèm có trong sổ nhưng không có trong bản sao lưu.</div>}
+        {!result.recoveryReady && restoreChoice(result) === 'rescue' && !result.restoredPath && !result.restoredDatabase && <button disabled={busy} onClick={() => rescue(result.fileName)}>Chỉ cứu riêng CSDL…</button>}
+      </div>}
+      {issues && <div className="msg" data-testid="backup-issues"><ul>{issues.items.map((i, n) => <li key={n}>{issueLabel(i.kind)}{i.company ? ` (${i.company})` : ''}{i.path ? ` ${i.path}` : ''}: {i.message}</li>)}</ul>
+        <div className="form-row"><span className="muted">{issues.skip + 1}–{Math.min(issues.skip + 50, issues.total)} / {issues.total}</span>
+          <button disabled={busy || issues.skip === 0} onClick={() => result && showIssues(result.fileName, Math.max(0, issues.skip - 50))}>Trước</button>
+          <button disabled={busy || issues.skip + 50 >= issues.total} onClick={() => result && showIssues(result.fileName, issues.skip + 50)}>Sau</button>
+          <button onClick={() => setIssues(null)}>Đóng</button></div></div>}
+      <details><summary>Lấy gói từ bản chép ngoài</summary>
+        <p className="muted">Khi máy này mất dữ liệu mà còn bản ở nơi chép ngoài: chọn một bản để lấy về thư mục sao lưu (không ghi đè), rồi bấm Kiểm tra và Chuẩn bị phục hồi.</p>
+        <button disabled={busy || !auto?.copyPath} onClick={() => run(async () => setExternal(await get<BackupRow[]>('/admin/backups/external')))}>Xem bản ở {auto?.copyPath ?? 'nơi chép (chưa khai)'}</button>
+        {external && <table className="grid"><tbody>{external.map(b => <tr key={b.fileName}><td>{b.fileName}</td><td>{when(b.createdAt)}</td><td>{originLabel(b.origin)}</td>
+          <td><button disabled={busy || list.some(x => x.fileName === b.fileName)} onClick={() => run(async () => { await post('/admin/backups/import', { fileName: b.fileName }); setInfo(`Đã lấy ${b.fileName} về thư mục sao lưu.`); await load() })}>{list.some(x => x.fileName === b.fileName) ? 'Đã có' : 'Lấy về'}</button></td></tr>)}</tbody></table>}
+      </details>
+      <details><summary>Dọn bản cũ và dung lượng</summary>
+        <div className="form-row"><button disabled={busy} onClick={() => run(async () => setPrune(await get<{ keepDays: number; primary: PruneRow[]; copy: PruneRow[] }>('/admin/backups/prune-preview')))}>Xem trước danh sách dọn</button>
+          <button disabled={busy} onClick={() => run(async () => setStorage(await get<Storage>('/admin/backups/storage')))}>Kiểm kê thư mục sao lưu</button></div>
+        {prune && <table className="grid"><thead><tr><th>Nơi</th><th>File</th><th>Nguồn</th><th>Việc</th><th>Lý do</th></tr></thead>
+          <tbody>{[...prune.primary.map(p => ['Thư mục chính', p] as const), ...prune.copy.map(p => ['Nơi chép', p] as const)].map(([where, p]) => <tr key={where + p.fileName}><td>{where}</td><td>{p.fileName}</td><td>{originLabel(p.origin)}</td>
+            <td style={p.delete ? { color: 'var(--danger)' } : undefined}>{p.delete ? 'Sẽ xóa' : 'Giữ'}</td><td style={{ whiteSpace: 'normal' }}>{p.reason}</td></tr>)}</tbody></table>}
+        {storage && <div className={`msg ${storage.warning ? 'error' : 'ok'}`}>{storage.backups} bản ({mb(storage.backupBytes)}), vùng tạm {storage.temporaryItems} mục ({mb(storage.temporaryBytes)}, {storage.staleTemporaryItems} của tác vụ đã dừng),
+          {' '}{storage.restoredItems} bản phục hồi đã giải ra ({mb(storage.restoredBytes)}, không tự dọn), ổ còn trống {mb(storage.freeBytes)}.{storage.warning ? ` ${storage.warning}` : ''}</div>}
+      </details>
     </section>
   )
 }
