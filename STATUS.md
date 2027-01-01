@@ -1,3 +1,9 @@
+## ERP 27 nhóm 2: kiểm soát tài khoản tiền khi thu, chi ngoại tệ — 01/01/2027
+
+`AWAITING_REAL_DATA_VALIDATION`. Máy chủ từ chối tài khoản không phải tiền, ngừng dùng hoặc tổng hợp từ lúc xem trước đến lúc ghi sổ, kể cả nháp cũ; sửa lỗi chặn nhầm khi chiết khấu và lỗ tỷ giá dùng chung tài khoản. Không migration.
+
+Chi tiết: `docs/audit/2027-01-01-erp27-2-thanh-toan-ngoai-te.md`.
+
 ## Tạm ứng: chi vượt sang 3388, trừ lương bắt buộc chọn khoản lương — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chị chốt ngày 30/12/2026 (giữ điểm 1, 4; đổi điểm 2, 3 của báo cáo tạm ứng). Chi vượt ghi Có TK vai trò mới `ADVANCE_EXCESS_PAYABLE` (3388), chi bổ sung Nợ 3388 (định khoản `CP-ADVX`, `BP-ADVX`); trừ lương phải chọn khoản lương phải trả. Không migration, không quyền mới; chứng từ cũ giữ nguyên. Công ty đang dùng phải khai vai trò rồi bấm "Khai định khoản" một lần.

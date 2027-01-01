@@ -95,8 +95,7 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
         if (account.OpenItemNature == OpenItemNature.None) throw new DomainException(ErrorCodes.SettlementMismatch, $"TK {account.Code} không theo dõi công nợ.");
         var cash = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == input.CashAccountId && a.CompanyId == ctx.CompanyId)
                    ?? throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản tiền không tồn tại.");
-        if (cash.OpenItemNature != OpenItemNature.None || cash.RequiresPartner)
-            throw new DomainException(ErrorCodes.ValidationFailed, $"TK {cash.Code} không phải tài khoản tiền.");
+        if (CashAccountProblem(cash) is { } wrong) throw new DomainException(ErrorCodes.ValidationFailed, wrong);
 
         var currency = first.ForeignCurrency;
         var lines = new List<VoucherLineInput>();
@@ -219,6 +218,23 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
         lines.Add(new(cashAccountId, Side.Credit, paid, null, currency, foreign, paidRate, text));
         if (await RealizedLineAsync(db, companyId, lines) is { } difference) lines.Add(difference);
         return lines;
+    }
+
+    /// <summary>Vì sao một tài khoản không nhận, không chi được tiền ngoại tệ theo hóa đơn; null khi dùng được. Một quy tắc cho xem trước, lập nháp, gửi duyệt và ghi sổ; cùng điều kiện với ô chọn TK tiền trên màn.</summary>
+    internal static string? CashAccountProblem(Account a)
+        => a.CashKind == CashKind.None || a.OpenItemNature != OpenItemNature.None || a.RequiresPartner ? $"TK {a.Code} không phải tài khoản tiền (tiền mặt, tiền gửi, tiền đang chuyển)."
+            : !a.IsActive ? $"TK {a.Code} đã ngừng dùng." : !a.IsPostable ? $"TK {a.Code} là tài khoản tổng hợp, chọn tài khoản chi tiết." : null;
+
+    /// <summary>
+    /// Gửi duyệt, duyệt, ghi sổ chứng từ thu, chi ngoại tệ theo hóa đơn: dòng tiền phải nằm trên tài khoản tiền. Chặn cả nháp lập trước khi có quy tắc này và trường hợp tài khoản đổi khai báo sau khi lập.
+    /// Không dùng cho bù trừ công nợ, vì bù trừ không có dòng tiền.
+    /// </summary>
+    internal static void CheckCashAccounts(Voucher v, IReadOnlyDictionary<Guid, Account> accounts, List<ValidationError> errors)
+    {
+        var cash = v.Lines.Where(l => l.SettleJournalLineId is null && l.ForeignCurrency is not null && l.ForeignAmount is not null).ToList();
+        if (cash.Count == 0) errors.Add(new(ErrorCodes.ValidationFailed, "Chứng từ thu, chi ngoại tệ không có dòng tiền; hủy chứng từ này rồi lập lại."));
+        foreach (var l in cash)
+            if (accounts.TryGetValue(l.AccountId, out var a) && CashAccountProblem(a) is { } wrong) errors.Add(new(ErrorCodes.ValidationFailed, $"{wrong} Hủy chứng từ này rồi lập lại.", l.LineNo));
     }
 
     /// <summary>Foreign and functional-currency balance of a cash account in one currency up to and including <paramref name="date"/>.</summary>

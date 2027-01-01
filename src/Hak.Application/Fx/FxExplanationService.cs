@@ -116,7 +116,7 @@ public sealed class FxExplanationService(HakDbContext db, FxService fx)
             var cash = v.Lines.Where(l => l.SettleJournalLineId is null && l.ForeignCurrency is not null && l.ForeignAmount is not null).ToList();
             decimal cashTotal = cash.Sum(l => l.Amount), cashForeign = cash.Sum(l => l.ForeignAmount!.Value);
             var rate = cash.Select(l => l.ExchangeRate).Distinct().Count() == 1 ? cash[0].ExchangeRate : null;
-            var discountTotal = v.Lines.Where(l => l.SettleJournalLineId is null && l.ForeignCurrency is null && discountAccounts.Contains(l.AccountId) && l.Side == cash[0].Side).Sum(l => l.Amount);
+            var discountTotal = v.SourceSystem == PaymentDiscountService.Source ? PaymentDiscountService.FxDiscountLine(v.Lines, discountAccounts)?.Amount ?? 0 : 0;
             decimal cashLeft = cashTotal, discountLeft = discountTotal;
             for (var i = 0; i < settle.Count; i++)
             {

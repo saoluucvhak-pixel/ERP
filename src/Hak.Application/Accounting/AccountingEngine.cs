@@ -514,6 +514,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         // Chứng từ do phân hệ chiết khấu thanh toán sinh ra: kiểm tra lại điều kiện nguồn (hạn, số tiền, hóa đơn) ở mọi bước gửi duyệt / duyệt / ghi sổ.
         if (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source)
             await Hak.Application.Trade.PaymentDiscountService.CheckVoucherAsync(db, v, errors);
+        if (v.SourceSystem == Hak.Application.Fx.FxPaymentService.Source || (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source && v.SourceId?.StartsWith("FX:", StringComparison.Ordinal) == true))
+            Hak.Application.Fx.FxPaymentService.CheckCashAccounts(v, accounts, errors);
         if (v.SourceSystem is Hak.Application.Fx.FxPaymentService.Source or Banking.StatementVoucherService.Source or Advances.CashCountService.Source or Hak.Domain.Banking.PaymentOrder.SourceSystem || (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source && v.SourceId?.StartsWith("FX:", StringComparison.Ordinal) == true))
             await Hak.Application.Fx.FxPaymentService.CheckVoucherAsync(db, v, errors);
         else if (v.VoucherType is not (VoucherTypes.Reversal or VoucherTypes.Revaluation))
