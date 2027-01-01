@@ -5,6 +5,7 @@ using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Inventory;
 using Hak.Domain.Security;
+using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Setup;
@@ -81,8 +82,12 @@ public sealed partial class CatalogImportService
     /// (an opening clearing account that the opening-balance voucher debits instead of the inventory accounts, so it nets to
     /// zero and inventory is not counted twice). The receipts are posted through the normal stock workflow.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="batchId"/>: đợt chuyển số (kho phải khai trong đợt, TK đối ứng phải là TK trung gian của đợt; gửi lại đúng cùng nội dung chỉ trả phiếu đã có).
+    /// Dòng giống hệt dòng của phiếu nhập tồn đầu kỳ đã có (cùng kho, vật tư, lô, số lượng, giá trị, TK trung gian) thì phải ghi <paramref name="reason"/> mới nhập được.
+    /// </remarks>
     public async Task<ImportResult> ImportOpeningStockAsync(SessionContext ctx, DateOnly date, string counterAccountCode, string? description,
-        IReadOnlyList<OpeningStockRow> rows, bool commit)
+        IReadOnlyList<OpeningStockRow> rows, bool commit, Guid? batchId = null, string? reason = null)
     {
         ctx.Require(Permissions.StockDocument);
         RequireSize(rows.Count);
@@ -169,12 +174,68 @@ public sealed partial class CatalogImportService
         }
         var total = valid.Sum(v => v.Value);
         notes.Add($"Tổng giá trị tồn đầu kỳ {VietnameseNumber(total)}: chứng từ số dư đầu kỳ (OPB) phải ghi Nợ TK {counterCode} đúng số này thay cho các TK hàng tồn kho.");
-        var result = new ImportResult(false, valid.Count, 0, Sorted(issues), notes, TotalDebit: total, TotalCredit: total);
-        if (!commit || issues.Count > 0) return result;
+        var batch = await ImportBatchAsync(ctx, batchId, date, issues);
+        if (batch is not null && !batch.NoOpening)
+        {
+            if (batch.ClearingAccountId is null || counter is null || counter.Id != batch.ClearingAccountId)
+                issues.Add(new(0, "TK đối ứng", $"TK đối ứng phải là TK trung gian khai trong đợt {batch.Code}."));
+            var declared = batch.Warehouses.Select(w => w.WarehouseId).ToHashSet();
+            foreach (var v in valid.Where(v => !declared.Contains(v.Wh.Id)))
+                issues.Add(new(v.Line, "Kho", $"Kho {v.Wh.Code} chưa khai trong đợt {batch.Code}; khai kho vào đợt trước khi nhập tồn."));
+        }
+        string RowKey((int Line, Warehouse Wh, Item Item, decimal Qty, decimal Value, string? Description, LotPick? Lot) v)
+            => FormattableString.Invariant($"{v.Wh.Id}|{v.Item.Id}|{v.Lot?.Code?.ToUpperInvariant()}|{v.Qty:0.####}|{v.Value:0.####}");
+        var why = Reason(reason);
+        var hash = Hash(valid.Select(RowKey).Append(FormattableString.Invariant($"date|{date:yyyy-MM-dd}|{counter?.Id}")).Append($"reason|{why}"));
+        async Task<ImportResult> Check()
+        {
+            var found = issues.ToList();
+            var said = notes.ToList();
+            var (live, _) = batch is null || valid.Count == 0 ? ((OpeningBatchEntry?)null, (OpeningBatchEntry?)null) : await ExistingEntryAsync(batch.Id, OpeningBatchEntry.Stock, hash);
+            if (live is not null)
+            {
+                said.Add($"Nội dung này đã nhập vào đợt {batch!.Code} ở lần trước (phiếu {live.Documents}): gửi lại chỉ trả kết quả đã có, không tạo thêm phiếu.");
+                return new ImportResult(true, valid.Count, 0, Sorted(found), said, TotalDebit: total, TotalCredit: total, Documents: live.Documents!.Split(", "), VoucherNumber: live.Documents);
+            }
+            var suspects = new List<string>();
+            if (counter is not null && valid.Count > 0)
+            {
+                // Dòng của phiếu nhập tồn đầu kỳ đã có (còn hiệu lực, cùng TK trung gian) giống hệt dòng sắp nhập.
+                var old = await (from l in db.StockDocumentLines.AsNoTracking()
+                                 join d in db.StockDocuments.AsNoTracking() on l.DocumentId equals d.Id
+                                 where d.CompanyId == ctx.CompanyId && d.Type == StockDocumentType.Receipt && d.Status != StockDocumentStatus.Cancelled && d.Status != StockDocumentStatus.Reversed
+                                       && l.CounterAccountId == counter.Id && whIds.Contains(d.WarehouseId)
+                                 select new { d.Number, d.WarehouseId, l.ItemId, l.Quantity, l.Amount }).ToListAsync();
+                foreach (var v in valid)
+                {
+                    var hit = old.FirstOrDefault(o => o.WarehouseId == v.Wh.Id && o.ItemId == v.Item.Id && o.Quantity == v.Qty && (o.Amount ?? 0) == v.Value);
+                    if (hit is not null) suspects.Add($"Dòng {v.Line}: {v.Item.Code} tại kho {v.Wh.Code}, {VietnameseNumber(v.Qty)} {v.Item.Unit}, {VietnameseNumber(v.Value)} giống hệt dòng của phiếu nhập tồn đầu kỳ {hit.Number}.");
+                }
+            }
+            if (suspects.Count > 0 && why is null)
+                found.Add(new(0, "Nghi nhập trùng", $"{suspects.Count} dòng giống hệt phiếu nhập tồn đầu kỳ đã có (xem danh sách nghi trùng). Nếu là cùng số tồn thì không nhập lại; "
+                    + "nếu là lô bổ sung hợp lệ thì ghi lý do rồi nhập."));
+            return new ImportResult(false, valid.Count, 0, Sorted(found), said, TotalDebit: total, TotalCredit: total, Suspects: suspects.Count > 0 ? suspects : null);
+        }
+        var result = await Check();
+        if (result.Committed || !commit || result.Issues.Count > 0) return result;
 
         var docs = new List<string>();
-        await db.InTransactionAsync(async () =>
+        var repeat = await db.InTransactionAsync(async () =>
         {
+            // Kiểm lại trong giao dịch ghi (hai phiên cùng gửi).
+            var again = await Check();
+            if (again.Committed || again.Issues.Count > 0) return again;
+            if (batch is not null && (await ExistingEntryAsync(batch.Id, OpeningBatchEntry.Stock, hash)).Stale is { } stale) stale.ReleasedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
+            await WriteAsync();
+            return null;
+        });
+        if (repeat is not null) return repeat;
+        return result with { Committed = true, Documents = docs, VoucherNumber = string.Join(", ", docs) };
+
+        async Task WriteAsync()
+        {
+            docs.Clear();
             foreach (var g in valid.GroupBy(v => v.Wh.Id))
             {
                 var wh = g.First().Wh;
@@ -183,9 +244,12 @@ public sealed partial class CatalogImportService
                     g.Select(v => new StockLineInput(v.Item.Id, v.Qty, v.Value, counter!.Id, v.Description ?? "Tồn đầu kỳ", Lots: v.Lot is { } lot ? new List<LotPick> { lot } : null)).ToList()));
                 docs.Add(doc.Number);
             }
-            await audit.AppendAsync(ctx.CompanyId, ctx, "import.opening_stock", "company", ctx.CompanyId.ToString(), new { date, counterCode, documents = docs, total });
+            if (batch is not null)
+                db.OpeningBatchEntries.Add(new OpeningBatchEntry { Id = Ids.New(), CompanyId = ctx.CompanyId, BatchId = batch.Id, Kind = OpeningBatchEntry.Stock, ContentHash = hash,
+                    Documents = string.Join(", ", docs), Reason = result.Suspects is { Count: > 0 } ? why : null, CreatedBy = ctx.UserId,
+                    CreatedAt = await db.StockDocuments.Where(d => d.CompanyId == ctx.CompanyId && d.Number == docs[0]).Select(d => d.CreatedAt).FirstAsync() });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "import.opening_stock", "company", ctx.CompanyId.ToString(), new { date, counterCode, documents = docs, total, batch = batch?.Code, reason = result.Suspects is { Count: > 0 } ? why : null });
             await db.SaveChangesAsync();
-        });
-        return result with { Committed = true, Documents = docs, VoucherNumber = string.Join(", ", docs) };
+        }
     }
 }

@@ -4,12 +4,14 @@ import { ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
 import { formatDate, formatMoney } from './money'
 import { navStore } from './nav'
+import { STATE_COLOR, STATE_VI } from './openingbatch'
 import { ACTION_NEEDS, missingText } from './openingaccess'
 import { hasPermission, usePermission } from './perms'
 import { DETAIL_COLUMNS, STATUS_COLOR, STATUS_VI, detailRows, gaps, goTo, openingFull, type ReconcileItem } from './reconcile'
 
 interface OpeningVoucher { id: string; number: string; postingDate: string; status: string; debit: string }
-interface OpeningReport { cutoff: string | null; currency: string; openingVouchers: OpeningVoucher[]; matched: number; warnings: number; differences: number; items: ReconcileItem[] }
+interface OpeningBatchInfo { id: string; code: string; version: number; status: string; noOpening: boolean; noOpeningReason: string | null; checkedAt: string | null }
+interface OpeningReport { cutoff: string | null; currency: string; openingVouchers: OpeningVoucher[]; matched: number; warnings: number; differences: number; items: ReconcileItem[]; state: string; batch: OpeningBatchInfo | null }
 const VOUCHER_STATUS: Record<string, string> = { Draft: 'Nháp', Submitted: 'Chờ duyệt', Approved: 'Đã duyệt', Posted: 'Đã ghi sổ', Reversed: 'Đã đảo' }
 
 /**
@@ -53,6 +55,9 @@ export function OpeningReconcile() {
     {stale && <div className="msg error" role="status">{data.cutoff ? `Kết quả bên dưới là của ngày cắt ${formatDate(data.cutoff)}, khác ngày ${formatDate(cutoff)} vừa chọn.` : `Chưa có kết quả cho ngày ${formatDate(cutoff)} vừa chọn.`} Bấm Đối chiếu để xem ngày mới; trong lúc này không xuất Excel.</div>}
     <p className="muted">So sổ cái tại ngày cắt với sổ chi tiết của từng phân hệ, cùng công ty, đơn vị tiền {data?.currency ?? ''}. Chỉ đọc: không sửa, không lập chứng từ.</p>
     {data && <>
+      <p><b style={{ color: STATE_COLOR[data.state] }}>{STATE_VI[data.state] ?? data.state}</b>
+        {data.batch ? ` · đợt ${data.batch.code} phiên bản ${data.batch.version}${data.batch.status === 'Checked' ? ', đã kiểm' : ', đang khai'}` : data.cutoff ? ' · chưa khai đợt chuyển số cho ngày cắt này' : ''}.
+        {data.state === 'InsufficientData' && ' Chưa kết luận được số đầu kỳ đủ và không nhập lặp: xem các mục cảnh báo bên dưới.'}</p>
       <p>{data.cutoff ? `Ngày cắt ${formatDate(data.cutoff)}` : 'Chưa có ngày cắt'}: {data.matched} mục khớp, {data.warnings} mục cảnh báo, {data.differences} mục chênh lệch.
         {data.openingVouchers.length > 0 && <> Chứng từ số dư đầu kỳ: {data.openingVouchers.map(v => `${v.number} (${formatDate(v.postingDate)}, ${VOUCHER_STATUS[v.status] ?? v.status}, Nợ ${formatMoney(v.debit)})`).join('; ')}.</>}</p>
       <div className="scroll"><table className="grid" aria-label="Kết quả đối chiếu số dư ban đầu">
