@@ -5,6 +5,7 @@ import { useAction } from './hooks'
 import { useFresh } from './fresh'
 import { formatDate, formatMoney, today } from './money'
 import { ItemSelect } from './ItemSelect'
+import { catalogError, catalogItems, catalogOf, noLotItems, type LotCatalog } from './lotcatalog'
 
 interface Warehouse { id: string; code: string; name: string }
 interface Item { id: string; code: string; name: string; tracksLot?: boolean; tracksSerial?: boolean }
@@ -22,11 +23,17 @@ const TYPE_VI = { Receipt: 'Nhập', Issue: 'Xuất', Transfer: 'Chuyển kho' }
  */
 export function StockLots() {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
-  const [items, setItems] = useState<Item[]>([])
+  // ERP 22: danh mục lỗi không thành "chưa có vật tư theo dõi lô"; đang tải, thiếu quyền, lỗi đều hiện đúng tình trạng, có nút tải lại.
+  const [catalog, setCatalog] = useState<LotCatalog>({ state: 'loading' })
+  const [catalogTick, setCatalogTick] = useState(0)
   useEffect(() => {
-    get<Warehouse[]>('/warehouses').then(setWarehouses).catch(() => setWarehouses([]))
-    get<Item[]>('/items').then(r => setItems(r.filter(i => i.tracksLot || i.tracksSerial))).catch(() => setItems([]))
-  }, [])
+    let live = true
+    setCatalog({ state: 'loading' })
+    get<Warehouse[]>('/warehouses').then(w => { if (live) setWarehouses(w) }, () => { if (live) setWarehouses([]) })
+    get<Item[]>('/items').then(r => { if (live) setCatalog(catalogOf(r)) }, e => { if (!live) return; try { setCatalog(catalogError(e)) } catch { /* ngữ cảnh cũ */ } })
+    return () => { live = false }
+  }, [catalogTick])
+  const items: Item[] = catalogItems(catalog)
   const [asOf, setAsOf] = useState(today())
   const [warehouseId, setWarehouseId] = useState('')
   const [itemId, setItemId] = useState('')
@@ -38,8 +45,10 @@ export function StockLots() {
   const show = useCallback(() => run(() => load(() => get<LotRow[]>(`/stock/lots?${query}`))), [run, load, query])
   useEffect(() => { show() }, [show])
   const list = rows ?? []
-  if (items.length === 0) return <section className="panel"><h3>Lô, số sê-ri</h3><p className="muted">Chưa có vật tư nào theo dõi lô hoặc số sê-ri. Bật ở Danh mục, vật tư (trước nghiệp vụ kho đầu tiên của vật tư).</p></section>
+  if (noLotItems(catalog, ready && rows ? rows.length : null)) return <section className="panel"><h3>Lô, số sê-ri</h3><p className="muted">Chưa có vật tư nào theo dõi lô hoặc số sê-ri. Bật ở Danh mục, vật tư (trước nghiệp vụ kho đầu tiên của vật tư).</p></section>
   return <>
+    {catalog.state === 'loading' && <p className="muted" role="status">Đang tải danh mục vật tư…</p>}
+    {catalog.state === 'error' && <p className="msg error" role="alert">{catalog.message} Danh sách chọn vật tư chưa có; tồn theo lô bên dưới vẫn là số của máy chủ. <button type="button" onClick={() => setCatalogTick(t => t + 1)}>Tải lại</button></p>}
     <section className="panel" aria-label="Tồn theo lô">
       <h3>Tồn theo lô và hạn dùng</h3>
       <div className="toolbar">

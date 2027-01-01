@@ -212,7 +212,7 @@ public class SetupReviewTests
         using var s = h.NewScope();
         var service = new SetupChecklistService(s.Db, h.Clock);
         async Task<SetupStep> Step(string key) => (await service.GetAsync(h.Approver)).Steps.Single(x => x.Key == key);
-        Assert.Equal(["regime", "accounts", "roles", "stock", "vat", "closing", "approval", "opening"], (await service.GetAsync(h.Approver)).Steps.Select(x => x.Key));
+        Assert.Equal(["regime", "accounts", "roles", "stock", "vat", "closing", "approval", "operation", "opening"], (await service.GetAsync(h.Approver)).Steps.Select(x => x.Key));
         Assert.True((await Step("accounts")).Done);
 
         Assert.False((await Step("roles")).Done);

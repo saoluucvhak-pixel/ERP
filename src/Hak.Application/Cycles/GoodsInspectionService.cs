@@ -74,6 +74,10 @@ public sealed class GoodsInspectionService(HakDbContext db, AuditService audit, 
         {
             var bb = await db.GoodsInspections.FirstOrDefaultAsync(i => i.Id == id && i.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Biên bản không tồn tại.");
             if (bb.IsCancelled) throw new DomainException(ErrorCodes.InvalidStateTransition, "Biên bản đã hủy.");
+            // ERP 22 (chị duyệt 01/01/2027): biên bản là căn cứ của phiếu bắt buộc kiểm tra chất lượng đã ghi sổ thì giữ nguyên; kiểm lại bằng biên bản hậu kiểm có duyệt.
+            var doc = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstAsync(d => d.Id == bb.StockDocumentId);
+            if (await GoodsReinspectionService.IsPostingBasisAsync(db, doc))
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} đã ghi sổ với biên bản {bb.Number} làm căn cứ kiểm tra chất lượng; không hủy biên bản này. Muốn kiểm lại thì lập biên bản hậu kiểm.");
             bb.IsCancelled = true; bb.CancelReason = reason.Trim(); bb.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "goods_inspection.cancel", "goods_inspection", bb.Id.ToString(), new { bb.Number, reason }, bb.RowVersion);
             await db.SaveChangesAsync();

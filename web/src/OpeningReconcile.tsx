@@ -4,6 +4,8 @@ import { ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
 import { formatDate, formatMoney } from './money'
 import { navStore } from './nav'
+import { ACTION_NEEDS, missingText } from './openingaccess'
+import { hasPermission, usePermission } from './perms'
 import { DETAIL_COLUMNS, STATUS_COLOR, STATUS_VI, detailRows, gaps, goTo, openingFull, type ReconcileItem } from './reconcile'
 
 interface OpeningVoucher { id: string; number: string; postingDate: string; status: string; debit: string }
@@ -25,7 +27,11 @@ export function OpeningReconcile() {
     const query = day ? `?cutoff=${day}` : '', n = ++asked.current
     return run(async () => { try { const r = await get<OpeningReport>(`/reconciliation/opening${query}`); if (n === asked.current) setData(r) } catch (e) { if (n === asked.current) setData(null); throw e } })
   }, [run])
-  useEffect(() => { load('') }, [load])
+  // Đối chiếu là báo cáo: người không có quyền xem báo cáo (thủ quỹ, người chỉ xem chứng từ) không tự gọi để nhận lỗi từ chối (rà soát đợt 23).
+  const allowed = usePermission('report.view')
+  useEffect(() => { if (allowed) load('') }, [load, allowed])
+  if (!allowed) return <section className="panel" data-section="opening-reconcile" aria-label="Đối chiếu số dư ban đầu"><h3>Đối chiếu số dư ban đầu</h3>
+    <p className="muted" role="status">{missingText(ACTION_NEEDS.reconcile, hasPermission)} Người có quyền xem báo cáo đối chiếu sau khi số dư được ghi sổ.</p></section>
   const day = data?.cutoff ?? cutoff
   const range = { from: day, to: day }
   // Đổi ô ngày mà chưa bấm Đối chiếu: kết quả đang hiện là của ngày cũ, không cho xuất Excel với tiêu đề ngày cũ (rà soát đợt 23).
