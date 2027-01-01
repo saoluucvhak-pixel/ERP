@@ -60,6 +60,7 @@ test('Bộ phận, ngân sách, kết quả theo bộ phận: khai cây bộ ph�
   await page.getByRole('button', { name: 'Lập ngân sách mới' }).click()
   const editor = page.getByLabel('Soạn ngân sách')
   await editor.getByLabel('Tên ngân sách').fill('Ngân sách chi phí 2026')
+  await editor.getByLabel('Năm tài chính').selectOption({ label: 'Năm 2026' })   // công ty thử mở tới năm hiện tại; màn chọn sẵn năm nay
   await pick(editor.getByRole('combobox', { name: 'Tài khoản dòng 1' }), A('6427'), '6427')
   await pick(editor.getByRole('combobox', { name: 'Bộ phận dòng 1' }), tb1.id, 'TB1')
   await editor.getByLabel('Số tiền dòng 1').fill('10.000.000')
@@ -78,6 +79,7 @@ test('Bộ phận, ngân sách, kết quả theo bộ phận: khai cây bộ ph�
   v = await one('POST', `/vouchers/${v.id}/submit?rowVersion=${v.rowVersion}`, {}); v = await two('POST', `/vouchers/${v.id}/approve?rowVersion=${v.rowVersion}`, {}); await two('POST', `/vouchers/${v.id}/post?rowVersion=${v.rowVersion}`, {})
 
   await page.getByRole('button', { name: 'Thực hiện so với ngân sách' }).click()
+  await page.getByLabel('Năm', { exact: true }).selectOption({ label: 'Năm 2026' })
   await page.getByLabel('Lũy kế đến kỳ').selectOption('12')
   await page.getByRole('button', { name: 'So sánh' }).click()
   const row = page.getByLabel('Thực hiện so với ngân sách').locator('tbody tr').first()
@@ -198,6 +200,7 @@ test('GTGT: xem trước có bảng phân bổ, đánh dấu thuế đầu vào 
   await page.getByText(/Đã tạo chứng từ nháp/).waitFor()
 
   await goScreen(page, 'tax', undefined, { tab: 'cit' })
+  await page.getByLabel('Năm', { exact: true }).first().selectOption('2026')   // khoản phạt ghi năm 2026; màn chọn sẵn năm nay
   const panel = page.getByLabel('Gợi ý điều chỉnh B4')
   await panel.getByText('Chưa khai ngưỡng thanh toán không dùng tiền mặt').waitFor()
   await panel.getByRole('button', { name: 'Khai ngưỡng…' }).click()
