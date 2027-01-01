@@ -29,13 +29,16 @@ export function OpeningReconcile() {
     <p className="muted" role="status">{missingText(ACTION_NEEDS.reconcile, hasPermission)} Người có quyền xem báo cáo đối chiếu sau khi số dư được ghi sổ.</p></section>
   const day = data?.cutoff ?? cutoff
   const range = { from: day, to: day }
+  // Đổi ô ngày mà chưa bấm Đối chiếu: kết quả đang hiện là của ngày cũ, không cho xuất Excel với tiêu đề ngày cũ (rà soát đợt 23).
+  const stale = !!data && !!cutoff && cutoff !== (data.cutoff ?? '')
   return <section className="panel" data-section="opening-reconcile" aria-label="Đối chiếu số dư ban đầu">
     <div className="toolbar"><h3>Đối chiếu số dư ban đầu</h3>
       <label>Ngày cắt dữ liệu <input type="date" value={cutoff || data?.cutoff || ''} onChange={e => setCutoff(e.target.value)} /></label>
       <button disabled={busy} onClick={() => load(cutoff)}>Đối chiếu</button>
-      {data && <ExportButton fileName="doi-chieu-so-du-ban-dau" sheet="Đối chiếu" title={`Đối chiếu số dư ban đầu ngày ${formatDate(data.cutoff)}`} columns={DETAIL_COLUMNS} rows={detailRows(data.items, 'all')} />}
+      {data && !stale && <ExportButton fileName="doi-chieu-so-du-ban-dau" sheet="Đối chiếu" title={`Đối chiếu số dư ban đầu ngày ${formatDate(data.cutoff)}`} columns={DETAIL_COLUMNS} rows={detailRows(data.items, 'all')} />}
     </div>
     <ErrorBox error={error} />
+    {stale && <div className="msg error" role="status">{data.cutoff ? `Kết quả bên dưới là của ngày cắt ${formatDate(data.cutoff)}, khác ngày ${formatDate(cutoff)} vừa chọn.` : `Chưa có kết quả cho ngày ${formatDate(cutoff)} vừa chọn.`} Bấm Đối chiếu để xem ngày mới; trong lúc này không xuất Excel.</div>}
     <p className="muted">So sổ cái tại ngày cắt với sổ chi tiết của từng phân hệ, cùng công ty, đơn vị tiền {data?.currency ?? ''}. Chỉ đọc: không sửa, không lập chứng từ.</p>
     {data && <>
       <p>{data.cutoff ? `Ngày cắt ${formatDate(data.cutoff)}` : 'Chưa có ngày cắt'}: {data.matched} mục khớp, {data.warnings} mục cảnh báo, {data.differences} mục chênh lệch.
