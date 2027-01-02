@@ -325,7 +325,7 @@ public static class Endpoints
         api.MapGet("/exports/version", async (HttpContext http, HakDbContext db) =>
         {
             var ctx = await http.SessionAsync();
-            var last = await db.AuditLogs.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId)
+            var last = await db.AuditLogs.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.Action != "data.export")
                 .OrderByDescending(x => x.Seq).Select(x => x.Id).FirstOrDefaultAsync();
             return Results.Ok(new { version = $"{ctx.CompanyId:N}/{ctx.UserId:N}/{last:N}" });
         });

@@ -5,7 +5,7 @@ import { mergeById } from './mergeById.ts'
  * Một trang của danh sách lọc ở máy chủ. `next` là vị trí dòng cuối của trang (chuỗi mờ, gửi trả lại nguyên vẹn qua `after`): trang sau lấy các dòng đứng sau dòng đó
  * theo thứ tự danh sách, nên dòng mới chen vào hay dòng rời bộ lọc giữa hai lần tải không làm sót hay lặp dòng. `next` null là hết; không có `next` thì máy chủ chưa hỗ trợ, tải theo số thứ tự.
  */
-export interface ListPage<T> { items: T[]; total: number; next?: string | null; sums?: ListSum[] | null }
+export interface ListPage<T> { version?: string; items: T[]; total: number; next?: string | null; sums?: ListSum[] | null }
 
 /**
  * Tổng một cột tiền của TOÀN BỘ kết quả lọc do máy chủ cộng (đợt 6), không phải của các dòng đang tải. `currency` null là tiền ghi sổ;
@@ -13,11 +13,21 @@ export interface ListPage<T> { items: T[]; total: number; next?: string | null; 
  */
 export interface ListSum { key: string; currency: string | null; amount: string }
 
+const changedMessage = 'Dữ liệu đã thay đổi trong lúc tải. Hãy tải lại danh sách để cập nhật cả dòng và tổng.'
+
+export async function checkedPage<T>(read: () => Promise<string>, fetchPage: () => Promise<ListPage<T>>, previous?: string): Promise<ListPage<T>> {
+  const version = previous ?? await read()
+  const page = await fetchPage()
+  if (!version || version !== await read()) throw new Error(changedMessage)
+  return { ...page, version }
+}
+
 /** Nối trang vừa tải vào phần đã có; vị trí tải tiếp lấy theo trang mới. */
 export function appendPage<T extends { id: string }>(prev: ListPage<T>, page: ListPage<T>): ListPage<T> {
   // Máy chủ chỉ cộng ở lần tải đầu: trang sau không mang tổng thì giữ tổng cũ (cùng bộ lọc).
+  if (prev.version !== page.version || (prev.version && prev.total !== page.total)) throw new Error(changedMessage)
   const sums = page.sums ?? prev.sums
-  return { items: mergeById(prev.items, page.items), total: page.total, ...(page.next !== undefined ? { next: page.next } : {}), ...(sums ? { sums } : {}) }
+  return { ...(prev.version ? { version: prev.version } : {}), items: mergeById(prev.items, page.items), total: page.total, ...(page.next !== undefined ? { next: page.next } : {}), ...(sums ? { sums } : {}) }
 }
 
 /**

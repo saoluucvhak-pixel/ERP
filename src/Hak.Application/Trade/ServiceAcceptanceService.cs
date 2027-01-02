@@ -130,17 +130,30 @@ public sealed class ServiceAcceptanceService(HakDbContext db, AuditService audit
             .Where(o => o.CompanyId == ctx.CompanyId && o.Kind == kind && o.Status == OrderStatus.Confirmed && (partnerId == null || o.PartnerId == partnerId)).ToListAsync();
         var itemIds = orders.SelectMany(o => o.Lines).Select(l => l.ItemId).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id) && i.IsService).ToDictionaryAsync(i => i.Id);
+        var ids = orders.Where(o => o.Lines.Any(l => items.ContainsKey(l.ItemId))).Select(o => o.Id).ToArray();
+        if (ids.Length == 0) return [];
+        var approved = await (from l in db.ServiceAcceptanceLines
+                              join a in db.ServiceAcceptances on l.AcceptanceId equals a.Id
+                              where ids.Contains(a.OrderId) && a.Status == ApprovalStatus.Approved
+                              select new { a.OrderId, l.OrderLineNo, l.Quantity }).ToListAsync();
+        var accepted = approved.GroupBy(x => (x.OrderId, x.OrderLineNo)).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+        var held = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                          where l.OrderId.HasValue && ids.Contains(l.OrderId.Value) && l.StockDocumentId == null
+                             && i.Purpose == InvoicePurpose.Normal && i.Status != InvoiceStatus.Cancelled
+                             && i.Status != InvoiceStatus.Reversed && (editing == null || i.Id != editing)
+                          select new { Order = l.OrderId!.Value, l.OrderLineNo, l.BasisQuantity, i.Id,
+                              Root = i.Status == InvoiceStatus.Draft && i.ReplacesInvoiceId != null ? i.ReplacesInvoiceId.Value : i.Id }).ToListAsync();
+        var invoiced = held.GroupBy(x => (x.Order, x.OrderLineNo ?? 0))
+            .ToDictionary(g => g.Key, g => SourceHolds.Held(g.Select(x => new SourceHold(x.Id, x.Root, x.BasisQuantity))));
         var result = new List<ServiceInvoiceCandidate>();
         foreach (var o in orders)
         {
-            var accepted = await CountedAsync(o.Id, [ApprovalStatus.Approved]);
-            var invoiced = await InvoicedAsync(o.Id, editing);
             foreach (var l in o.Lines.Where(l => items.ContainsKey(l.ItemId)).OrderBy(l => l.LineNo))
             {
-                var rem = accepted.GetValueOrDefault(l.LineNo) - invoiced.GetValueOrDefault(l.LineNo);
+                var rem = accepted.GetValueOrDefault((o.Id, l.LineNo)) - invoiced.GetValueOrDefault((o.Id, l.LineNo));
                 if (rem <= 0) continue;
                 var it = items[l.ItemId];
-                result.Add(new ServiceInvoiceCandidate(o.Id, o.Number, l.LineNo, it.Id, it.Code, it.Name, it.Unit, l.Quantity, accepted.GetValueOrDefault(l.LineNo), invoiced.GetValueOrDefault(l.LineNo), rem,
+                result.Add(new ServiceInvoiceCandidate(o.Id, o.Number, l.LineNo, it.Id, it.Code, it.Name, it.Unit, l.Quantity, accepted.GetValueOrDefault((o.Id, l.LineNo)), invoiced.GetValueOrDefault((o.Id, l.LineNo)), rem,
                     l.UnitPrice, l.VatRate ?? it.DefaultVatRate, kind == InvoiceKind.Sales ? it.RevenueAccountId : it.ExpenseAccountId, l.Description ?? it.Name, o.PartnerId, o.Currency, l.DiscountPercent));
             }
         }

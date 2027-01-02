@@ -23,7 +23,7 @@ public static class LandedCostEndpoints
             var (items, total) = await s.PageAsync(await http.SessionAsync(), from, to, status, text, skip ?? 0, take ?? 100);
             return Results.Ok(new { items = items.Select(Dto), total });
         });
-        api.MapGet("/sources", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, int? skip, LandedCostService s) => Results.Ok(await s.SourceOptionsAsync(await http.SessionAsync(), accountId, from, to, skip ?? 0)));
+        api.MapGet("/sources", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, DateOnly? asOf, int? skip, LandedCostService s) => Results.Ok(await s.SourceOptionsAsync(await http.SessionAsync(), accountId, from, to, skip ?? 0, asOf)));
         api.MapGet("/receipts", async (HttpContext http, DateOnly from, DateOnly to, DateOnly? asOf, int? skip, LandedCostService s) => Results.Ok(await s.ReceiptOptionsAsync(await http.SessionAsync(), from, to, asOf, skip ?? 0)));
         api.MapPost("/", async (HttpContext http, LandedCostInput r, LandedCostService s) => Results.Ok(Dto(await s.SaveDraftAsync(await http.SessionAsync(), r))));
         api.MapPut("/{id:guid}", async (HttpContext http, Guid id, long rowVersion, LandedCostInput r, LandedCostService s) => Results.Ok(Dto(await s.SaveDraftAsync(await http.SessionAsync(), r, id, rowVersion))));

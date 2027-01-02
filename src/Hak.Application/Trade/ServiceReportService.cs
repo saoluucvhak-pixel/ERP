@@ -8,9 +8,11 @@ namespace Hak.Application.Trade;
 
 public sealed record ServiceReportRow(string Key, string Name, decimal Quantity, decimal Amount, decimal Vat, int Invoices);
 /// <summary>Dịch vụ đã nghiệm thu nhưng chưa lập hóa đơn: số lượng và giá trị ước tính theo đơn giá đơn hàng (chưa thuế).</summary>
-public sealed record ServiceBacklogRow(string OrderNumber, int OrderLineNo, string PartnerCode, string PartnerName, string ItemCode, string ItemName, decimal Quantity, decimal UnitPrice, decimal Amount);
+public sealed record ServiceBacklogRow(string OrderNumber, int OrderLineNo, string PartnerCode, string PartnerName, string ItemCode, string ItemName, decimal Quantity, decimal UnitPrice, decimal Amount,
+    string Currency, decimal DiscountPercent, decimal Gross);
+public sealed record ServiceBalance(string Currency, decimal Amount);
 public sealed record ServiceReport(InvoiceKind Kind, DateOnly FromDate, DateOnly ToDate, IReadOnlyList<ServiceReportRow> ByService, IReadOnlyList<ServiceReportRow> ByPartner, IReadOnlyList<ServiceReportRow> ByMonth,
-    decimal Total, decimal TotalVat, IReadOnlyList<ServiceBacklogRow> Backlog, decimal BacklogAmount);
+    decimal Total, decimal TotalVat, IReadOnlyList<ServiceBacklogRow> Backlog, decimal? BacklogAmount, IReadOnlyList<ServiceBalance> Balances, DateTimeOffset SnapshotAt);
 
 /// <summary>
 /// Báo cáo dịch vụ: doanh thu dịch vụ bán (hoặc chi phí dịch vụ mua) trong kỳ theo dịch vụ, đối tượng, tháng — tách khỏi hàng hóa — và phần đã nghiệm thu chưa lập hóa đơn
@@ -36,12 +38,24 @@ public sealed class ServiceReportService(HakDbContext db, ServiceAcceptanceServi
         var byMonth = lines.GroupBy(l => $"{l.PostingDate.Year:D4}-{l.PostingDate.Month:D2}").Select(g => Row(g.Key, g.Key, g)).OrderBy(r => r.Key, StringComparer.Ordinal).ToList();
 
         var backlog = new List<ServiceBacklogRow>();
-        var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.CompanyId == ctx.CompanyId && o.Kind == kind && o.Status == OrderStatus.Confirmed).ToDictionaryAsync(o => o.Id);
+        // Khả dụng hiện tại sau khi giữ chỗ cho hóa đơn nháp, độc lập với kỳ phát sinh.
+        var functional = await db.Companies.Where(x => x.Id == ctx.CompanyId).Select(x => x.FunctionalCurrency).SingleAsync();
+        var decimals = await db.Currencies.ToDictionaryAsync(x => x.Code, x => x.DecimalPlaces);
         foreach (var c in await acceptances.InvoiceCandidatesAsync(ctx, kind, null))
         {
-            var o = orders[c.OrderId]; var p = partners[o.PartnerId];
-            backlog.Add(new ServiceBacklogRow(c.OrderNumber, c.OrderLineNo, p.Code, p.Name, c.ItemCode, c.ItemName, c.Remaining, c.UnitPrice, Math.Round(c.Remaining * c.UnitPrice, 0, MidpointRounding.AwayFromZero)));
+            var p = partners[c.PartnerId];
+            var currency = c.Currency ?? functional;
+            var dp = decimals[currency];
+            var gross = LineMoney.Gross(c.Remaining, c.UnitPrice, dp);
+            var percent = c.DiscountPercent ?? 0;
+            var net = gross - LineMoney.Discount(gross, percent, dp);
+            backlog.Add(new ServiceBacklogRow(c.OrderNumber, c.OrderLineNo, p.Code, p.Name, c.ItemCode, c.ItemName,
+                c.Remaining, c.UnitPrice, net, currency, percent, gross));
         }
-        return new ServiceReport(kind, fromDate, toDate, byService, byPartner, byMonth, lines.Sum(l => l.Amt), lines.Sum(l => l.Vat), backlog, backlog.Sum(b => b.Amount));
+        var balances = backlog.GroupBy(b => b.Currency).OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new ServiceBalance(g.Key, g.Sum(b => b.Amount))).ToList();
+        decimal? legacy = balances.Any(b => b.Currency != functional) ? null : balances.Sum(b => b.Amount);
+        return new ServiceReport(kind, fromDate, toDate, byService, byPartner, byMonth, lines.Sum(l => l.Amt),
+            lines.Sum(l => l.Vat), backlog, legacy, balances, DateTimeOffset.UtcNow);
     }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { cappedNote } from './listpages'
-import { get, post } from './api'
+import { useFresh } from './fresh'
+import { get, post, session } from './api'
 import { askText } from './ask'
 import { ErrorBox, ExportButton, FlowStrip, Modal, ModalClose } from './common'
 import { useAction } from './hooks'
@@ -24,8 +25,8 @@ interface Line { orderLineNo: number; itemCode: string; itemName: string; unit: 
 interface Row { id: string; number: string; kind: 'Sales' | 'Purchase'; orderId: string; orderNumber: string; partnerCode: string; partnerName: string; acceptanceDate: string; status: AStatus; note: string | null; decisionNote: string | null; lines: Line[] }
 interface Item { id: string; code: string; name: string; unit: string; isService?: boolean }
 interface RRow { key: string; name: string; quantity: string; amount: string; vat: string; invoices: number }
-interface Backlog { orderNumber: string; orderLineNo: number; partnerCode: string; partnerName: string; itemCode: string; itemName: string; quantity: string; unitPrice: string; amount: string }
-interface Report { byService: RRow[]; byPartner: RRow[]; byMonth: RRow[]; total: string; totalVat: string; backlog: Backlog[]; backlogAmount: string }
+interface Backlog { orderNumber: string; orderLineNo: number; partnerCode: string; partnerName: string; itemCode: string; itemName: string; quantity: string; unitPrice: string; amount: string; currency: string; discountPercent: string; gross: string }
+interface Report { byService: RRow[]; byPartner: RRow[]; byMonth: RRow[]; total: string; totalVat: string; backlog: Backlog[]; snapshotAt: string; balances: { currency: string; amount: string }[] }
 interface Cand { orderId: string; orderNumber: string; orderLineNo: number; itemCode: string; itemName: string; ordered: string; accepted: string; invoiced: string; remaining: string }
 
 /** Nghiệm thu dịch vụ (khâu thay cho giao / nhận hàng của dịch vụ: vận chuyển thuê, tư vấn…): lập biên bản theo dòng đơn hàng, người khác xác nhận, hóa đơn chỉ lập trong phạm vi đã nghiệm thu. */
@@ -43,7 +44,8 @@ export function ServiceAcceptancesView() {
   const [sub, setSub] = useState(() => intentTab(['acc', 'progress'], 'acc'))
   const [info, setInfo] = useState('')
   const [range, setRange] = useState({ from: monthStart(), to: today() })
-  const [report, setReport] = useState<Report | null>(null)
+  const { value, ready, load: loadReport } = useFresh<Report>(JSON.stringify([session.companyId, session.userId, kind, range]))
+  const report = ready ? value : null
   const [late, setLate] = useState<{ contractId: string; contractCode: string; partnerName: string; name: string; itemCode: string; plannedDate: string; daysLate: number; missing: string }[]>([])
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => {
@@ -105,21 +107,32 @@ export function ServiceAcceptancesView() {
         <div className="toolbar"><strong>{kind === 'Sales' ? 'Báo cáo doanh thu dịch vụ' : 'Báo cáo chi phí dịch vụ mua'}</strong>
           <label>Từ ngày<input type="date" value={range.from} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} /></label>
           <label>Đến ngày<input type="date" value={range.to} onChange={e => setRange(r => ({ ...r, to: e.target.value }))} /></label>
-          <button className="primary" disabled={busy} onClick={() => run(async () => setReport(await get<Report>(`/service-acceptances/report?kind=${kind}&fromDate=${range.from}&toDate=${range.to}`)))}>Xem</button></div>
+          <button className="primary" disabled={busy || !range.from || !range.to || range.from > range.to} onClick={() => run(async () => loadReport(() => get<Report>(`/service-acceptances/report?kind=${kind}&fromDate=${range.from}&toDate=${range.to}`)))}>Xem</button></div>
         {report && <>
-          <p>{kind === 'Sales' ? 'Doanh thu' : 'Chi phí'} dịch vụ trong kỳ (chưa thuế, đã trừ trả lại, giảm giá): <b>{formatMoney(report.total)}</b> · Thuế GTGT: <b>{formatMoney(report.totalVat)}</b> ·
-            Đã nghiệm thu chưa lập hóa đơn: <b>{formatMoney(report.backlogAmount)}</b></p>
+          <p>{kind === 'Sales' ? 'Doanh thu' : 'Chi phí'} dịch vụ trong kỳ (chưa thuế, đã trừ trả lại, giảm giá): <b>{formatMoney(report.total)}</b> · Thuế GTGT: <b>{formatMoney(report.totalVat)}</b></p>
           {([['Theo dịch vụ', report.byService, 'Dịch vụ'], ['Theo đối tượng', report.byPartner, kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'], ['Theo tháng', report.byMonth, 'Tháng']] as const).map(([title, rows, first]) => (
             <div key={title} style={{ marginTop: 8 }}>
-              <div className="toolbar"><strong>{title}</strong><ExportButton fileName={`Dich_vu_${kind}_${title.replace(/ /g, '_')}_${range.from}_${range.to}`} sheet={title} title={`Báo cáo dịch vụ ${title.toLowerCase()}`} disabled={rows.length === 0}
+              <div className="toolbar"><strong>{title}</strong><ExportButton fileName={`Dich_vu_${kind}_${title.replace(/ /g, '_')}_${range.from}_${range.to}`} sheet={title} title={`${kind === 'Sales' ? 'Doanh thu dịch vụ' : 'Chi phí dịch vụ mua'} ${title.toLowerCase()}`} subtitle={`Từ ${formatDate(range.from)} đến ${formatDate(range.to)}`} disabled={rows.length === 0}
                 columns={[{ header: first, width: 34 }, { header: 'Số lượng', numeric: true }, { header: 'Giá trị', numeric: true }, { header: 'Thuế GTGT', numeric: true }, { header: 'Số HĐ', numeric: true }]}
                 rows={rows.map(r => [r.key === r.name ? r.name : `${r.key} – ${r.name}`, r.quantity, r.amount, r.vat, String(r.invoices)])} /></div>
               <div className="scroll"><table className="grid"><thead><tr><th>{first}</th><th className="num">Số lượng</th><th className="num">Giá trị</th><th className="num">Thuế GTGT</th><th className="num">Số HĐ</th></tr></thead>
                 <tbody>{rows.map(r => <tr key={r.key}><td>{r.key === r.name ? r.name : `${r.key} – ${r.name}`}</td><td className="num">{formatMoney(r.quantity)}</td><td className="num">{formatMoney(r.amount)}</td><td className="num">{formatMoney(r.vat)}</td><td className="num">{r.invoices}</td></tr>)}
                   {rows.length === 0 && <tr><td colSpan={5} className="muted">Không có hóa đơn dịch vụ trong kỳ.</td></tr>}</tbody></table></div></div>))}
-          {report.backlog.length > 0 && <p className="muted">Phần đã nghiệm thu chưa lập hóa đơn (ước tính theo đơn giá đơn hàng): {report.backlog.map(b => `${b.orderNumber}/${b.orderLineNo} ${b.itemCode} × ${formatMoney(b.quantity)} = ${formatMoney(b.amount)}`).join('; ')}.</p>}
         </>}
       </section>
+      {report && <section className="panel">
+        <h3>Dịch vụ đã nghiệm thu còn có thể lập hóa đơn</h3>
+        <p className="muted">Hiện trạng lúc {new Date(report.snapshotAt).toLocaleString('vi-VN')}, độc lập với kỳ báo cáo.
+          Đã trừ phần giữ chỗ của hóa đơn nháp. Giá trị ước tính sau chiết khấu, chưa thuế.</p>
+        {report.balances.length === 0 ? <p>Không còn dòng chờ lập hóa đơn.</p> :
+          <p><b>{report.balances.map(x => `${formatMoney(x.amount)} ${x.currency}`).join(' · ')}</b></p>}
+        {report.backlog.length > 0 && <div className="scroll"><table className="grid">
+          <thead><tr><th>Đơn/dòng</th><th>Dịch vụ</th><th>Số lượng</th><th>Đơn giá</th><th>Trước CK</th><th>CK (%)</th><th>Sau CK</th><th>Tiền tệ</th></tr></thead>
+          <tbody>{report.backlog.map(b => <tr key={b.orderNumber + '/' + b.orderLineNo}>
+            <td>{b.orderNumber}/{b.orderLineNo}</td><td>{b.itemCode} · {b.itemName}</td>
+            {[b.quantity, b.unitPrice, b.gross, b.discountPercent, b.amount].map((v, i) => <td key={i} className="num">{formatMoney(v)}</td>)}
+            <td>{b.currency}</td></tr>)}</tbody></table></div>}
+      </section>}
       </>}
       {form && <Modal title="Lập biên bản nghiệm thu dịch vụ" onClose={() => setForm(null)} busy={busy} dirty={dirty}
         footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy || !form.orderId} onClick={save}>Lưu</button></>}>

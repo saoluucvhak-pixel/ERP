@@ -53,9 +53,10 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     /// Các dòng Nợ đã ghi sổ của một tài khoản chi phí còn tiền chưa phân bổ và chưa là nguyên giá tài sản. Hai điều kiện này áp trước giới hạn: đọc theo lô
     /// có thứ tự ổn định đến khi đủ <see cref="OptionLimit"/> dòng chọn được hoặc hết dữ liệu.
     /// </summary>
-    public async Task<IReadOnlyList<LandedCostSourceOption>> SourceOptionsAsync(SessionContext ctx, Guid accountId, DateOnly first, DateOnly last, int skip = 0)
+    public async Task<IReadOnlyList<LandedCostSourceOption>> SourceOptionsAsync(SessionContext ctx, Guid accountId, DateOnly first, DateOnly last, int skip = 0, DateOnly? asOf = null)
     {
         ctx.Require(Permissions.VoucherView);
+        if (asOf is { } cutoff && last > cutoff) last = cutoff;
         var query = from l in db.JournalLines.AsNoTracking() join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id join a in db.Accounts on l.AccountId equals a.Id
                     where l.CompanyId == ctx.CompanyId && l.AccountId == accountId && !db.Items.Any(i => i.CompanyId == ctx.CompanyId && i.InventoryAccountId == l.AccountId) && l.Side == Side.Debit && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null && v.SourceSystem != Source
                           && v.PostingDate >= first && v.PostingDate <= last && a.CashKind == CashKind.None && a.OpenItemNature == OpenItemNature.None
