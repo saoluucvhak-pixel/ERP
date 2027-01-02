@@ -15,9 +15,10 @@ test('Dữ liệu bút toán: tự tải, tìm không dấu, chọn tài khoản
   await postedJournal(tag, [D('AR', 'D', '2500000', kh.id), D('REV', 'C', '2500000')])
   const page = await open('ktt'); await capture(page)
   await goScreen(page, 'dataentries')
-  await visible(page, `text=${tag}`)
+  // Bảng chỉ hiện 200 dòng đầu; các ca chạy song song cũng ghi bút toán cùng ngày nên dòng của ca này có thể nằm sau dòng 200. Lọc trước rồi mới tìm dòng.
   await search(page, tag.replace('Dữ liệu bảng', 'du lieu bang'))
   await page.waitForFunction(() => /^4\//.test(document.querySelector('.sf-count').textContent))
+  await visible(page, `text=${tag}`)
   await pick(page, 'tài khoản', 'AR')
   const body = page.locator('table.grid tbody tr')
   assert.equal(await body.count(), 2)
@@ -56,7 +57,10 @@ test('Các màn bảng dữ liệu còn lại mở được, số tổng khớp 
   await call('POST', '/report-definitions', { code: 'B02-THU', name: 'Kết quả thử', category: 'Kiểm thử', legalReference: null, lines: [{ code: '01', name: 'Doanh thu thử', formula: 'MOV_C(SALESREV)', indent: 0, bold: false, note: null }], checks: [] }, chief, ctx.company)
   const page = await open('ktt'), row = {}
   for (const [s, find] of [['dataaccounts', 'SALESREV'], ['datastock', 'DAMSX'], ['datainvoices', kh.code], ['dataassets', one], ['dataforms', 'Doanh thu thử']]) {
-    await goScreen(page, s); const r = page.locator('table.grid tbody tr', { hasText: find }).first(); await r.waitFor()
+    await goScreen(page, s)
+    // Hóa đơn, tài sản của mọi ca dồn vào một bảng, có thể quá 200 dòng đang hiện: lọc theo mã của ca này trước.
+    if (s === 'datainvoices' || s === 'dataassets') await search(page, find)
+    const r = page.locator('table.grid tbody tr', { hasText: find }).first(); await r.waitFor()
     row[s] = await cells(r); assert.equal(await page.locator('.msg.error').count(), 0, s); await shot(page, s)
   }
   assert.deepEqual([row.datainvoices[2], row.datainvoices[7], row.datainvoices[8], row.datainvoices[9]], ['Bán ra', '10', '3.000.000', '300.000'])
