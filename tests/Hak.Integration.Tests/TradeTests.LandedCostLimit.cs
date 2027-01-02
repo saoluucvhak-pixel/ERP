@@ -51,6 +51,8 @@ public partial class TradeTests
         await LandAsync(fx, new(D(3, 11), LandedCostBasis.Value, "Phân bổ một phần", [new(lines[0], 4)], [new(a.Id, 1)]));
 
         var first = await Landed(fx).SourceOptionsAsync(fx.H.Auditor, fx.A("FREIGHT"), D(3, 1), D(3, 31));
+        var rest = await Landed(fx).SourceOptionsAsync(fx.H.Auditor, fx.A("FREIGHT"), D(3, 1), D(3, 31), first.Count);
+        Assert.Equal(count + 1, first.Concat(rest).Select(r => r.JournalLineId).Distinct().Count());
         var again = await Landed(fx).SourceOptionsAsync(fx.H.Auditor, fx.A("FREIGHT"), D(3, 1), D(3, 31));
         Assert.Equal(Math.Min(count + 1, LandedCostService.OptionLimit), first.Count);                // + dòng cước 1 đồng ngày 2/3
         Assert.Equal(first.Select(o => o.JournalLineId), again.Select(o => o.JournalLineId));

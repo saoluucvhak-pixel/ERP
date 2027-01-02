@@ -11,7 +11,9 @@ const CHANGED = 'Danh sách vừa thay đổi trong lúc tải nên chưa tạo 
  * Lấy hết các trang của một danh sách. Máy chủ không giữ ảnh chụp giữa các trang, nên tổng khác đi hoặc có dòng lặp nghĩa là danh sách đã đổi:
  * dừng và bắt làm lại, không trả một tập dữ liệu trộn hai thời điểm. `expected` là số dòng người dùng đang thấy trên màn.
  */
-export async function loadEveryPage<T>(page: (skip: number, take: number) => Promise<{ items: T[]; total: number }>, key: (x: T) => string, { size = 1000, expected }: { size?: number; expected?: number } = {}): Promise<T[]> {
+export async function loadEveryPage<T>(page: (skip: number, take: number) => Promise<{ items: T[]; total: number }>, key: (x: T) => string, { size = 1000, expected, version }: { size?: number; expected?: number; version?: () => Promise<string> } = {}): Promise<T[]> {
+  const before = await version?.()
+  if (version && !before) throw new Error(CHANGED)
   const all: T[] = [], seen = new Set<string>()
   let total = -1, pages = 0
   do {
@@ -32,6 +34,7 @@ export async function loadEveryPage<T>(page: (skip: number, take: number) => Pro
       offset += d.items.length
     }
   }
+  if (version && await version() !== before) throw new Error(CHANGED)
   return all
 }
 

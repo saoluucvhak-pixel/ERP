@@ -92,6 +92,23 @@ test('Giá thành dưới công suất: xem trước hiện phần tách, ghi s�
   const periods = panel.locator('label:has-text("Kỳ") select').first()
   await periods.selectOption(await periods.locator('option', { hasText: month }).getAttribute('value'))
   const preview = panel.getByRole('button', { name: 'Xem trước' }), post = panel.getByRole('button', { name: 'Tính giá thành', exact: true })
+  // A → B → A trong khi API còn đang chạy. Không được công nhận bản cũ dù khóa lại trùng.
+  let resume
+  const wait = new Promise(resolve => { resume = resolve })
+  const pending = page.waitForRequest('**/production/cost-runs/preview')
+  await page.route('**/production/cost-runs/preview', async route => {
+    await wait
+    await route.continue()
+  }, { times: 1 })
+  const capacity = panel.locator('label:has-text("Công suất thực tế") input')
+  await preview.click()
+  await pending
+  await capacity.fill('80')
+  await capacity.fill('100')
+  resume()
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent === 'Xem trước' && !b.disabled && b.closest('section')?.textContent.includes('Tính giá thành cuối kỳ')))
+  assert.ok(await post.isDisabled())
+  assert.equal(await panel.getByRole('button', { name: 'Xuất Excel' }).count(), 0)
   await preview.click(); await panel.locator('text=Tổng giá thành thực tế').waitFor()
   assert.equal(await panel.locator('text=không phân bổ (công suất').count(), 0, 'mặc định 100% thì không tách')
   await panel.locator('label:has-text("Công suất thực tế") input').fill('80')

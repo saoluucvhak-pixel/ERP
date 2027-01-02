@@ -53,7 +53,7 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     /// Các dòng Nợ đã ghi sổ của một tài khoản chi phí còn tiền chưa phân bổ và chưa là nguyên giá tài sản. Hai điều kiện này áp trước giới hạn: đọc theo lô
     /// có thứ tự ổn định đến khi đủ <see cref="OptionLimit"/> dòng chọn được hoặc hết dữ liệu.
     /// </summary>
-    public async Task<IReadOnlyList<LandedCostSourceOption>> SourceOptionsAsync(SessionContext ctx, Guid accountId, DateOnly first, DateOnly last)
+    public async Task<IReadOnlyList<LandedCostSourceOption>> SourceOptionsAsync(SessionContext ctx, Guid accountId, DateOnly first, DateOnly last, int skip = 0)
     {
         ctx.Require(Permissions.VoucherView);
         var query = from l in db.JournalLines.AsNoTracking() join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id join a in db.Accounts on l.AccountId equals a.Id
@@ -62,6 +62,7 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
                     orderby v.PostingDate descending, v.Number descending, l.LineNo, l.Id
                     select new { l.Id, VoucherId = v.Id, v.Number, v.PostingDate, a.Code, l.PartnerId, Text = l.Description ?? v.Description, l.Amount };
         var result = new List<LandedCostSourceOption>();
+        skip = Math.Max(0, skip);
         const int batch = OptionLimit;
         for (var offset = 0; result.Count < OptionLimit; offset += batch)
         {
@@ -70,6 +71,12 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
             var used = await UsedAsync(ctx.CompanyId, rows.Select(r => r.Id).ToList());
             var assets = await AssetLinesAsync(rows.Select(r => r.Id).ToList());
             var open = rows.Where(r => !assets.Contains(r.Id) && r.Amount - used.GetValueOrDefault(r.Id) > 0).ToList();
+            if (skip > 0)
+            {
+                var count = Math.Min(skip, open.Count);
+                open.RemoveRange(0, count);
+                skip -= count;
+            }
             var names = await PartnerNamesAsync(open.Select(r => r.PartnerId));
             result.AddRange(open.Select(r => new LandedCostSourceOption(r.Id, r.VoucherId, r.Number, r.PostingDate, r.Code, r.PartnerId is { } p ? names.GetValueOrDefault(p) : null, r.Text, r.Amount,
                 used.GetValueOrDefault(r.Id), r.Amount - used.GetValueOrDefault(r.Id))));
@@ -79,15 +86,48 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     }
 
     /// <summary>Dòng phiếu nhập mua đã ghi sổ. Không đưa vào: phiếu hàng bán trả lại, thành phẩm sản xuất, tồn đầu kỳ (không có nhà cung cấp).</summary>
-    public async Task<IReadOnlyList<LandedCostReceiptOption>> ReceiptOptionsAsync(SessionContext ctx, DateOnly first, DateOnly last, DateOnly? asOf = null)
+    public async Task<IReadOnlyList<LandedCostReceiptOption>> ReceiptOptionsAsync(SessionContext ctx, DateOnly first, DateOnly last, DateOnly? asOf = null, int skip = 0)
     {
         ctx.Require(Permissions.VoucherView);
         if (asOf is { } cutoff && last > cutoff) last = cutoff;
         var rows = await PurchaseLines(ctx.CompanyId).Where(x => x.Doc.PostingDate >= first && x.Doc.PostingDate <= last)
-            .OrderByDescending(x => x.Doc.PostingDate).ThenByDescending(x => x.Doc.Number).ThenBy(x => x.Line.LineNo).ThenBy(x => x.Line.Id).Take(OptionLimit).ToListAsync();
+            .OrderByDescending(x => x.Doc.PostingDate).ThenByDescending(x => x.Doc.Number).ThenBy(x => x.Line.LineNo).ThenBy(x => x.Line.Id).Skip(Math.Max(0, skip)).Take(OptionLimit).ToListAsync();
         var values = await ValuesAsync(ctx.CompanyId, rows, asOf ?? last);
         var names = await PartnerNamesAsync(rows.Select(r => r.Doc.PartnerId));
         return rows.Select(r => new LandedCostReceiptOption(r.Doc.Id, r.Doc.Number, r.Doc.PostingDate, r.Line.LineNo, r.Item.Code, r.Item.Name, r.Item.Unit, r.Warehouse.Code, r.Doc.PartnerId is { } p ? names.GetValueOrDefault(p) : null, r.Line.Quantity, values[r.Line.Id])).ToList();
+    }
+
+    public async Task<(List<LandedCost> Items, int Total)> PageAsync(SessionContext ctx, DateOnly? from, DateOnly? to,
+        LandedCostStatus? status, string? text, int skip, int take)
+    {
+        ctx.Require(Permissions.VoucherView);
+        var q = db.LandedCosts.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId);
+        if (from.HasValue) q = q.Where(d => d.PostingDate >= from.Value);
+        if (to.HasValue) q = q.Where(d => d.PostingDate <= to.Value);
+        if (status.HasValue) q = q.Where(d => d.Status == status.Value);
+        var ordered = q.OrderByDescending(d => d.PostingDate).ThenByDescending(d => d.Number).ThenByDescending(d => d.Id);
+        var find = ListSearch.Parse(text, ListSearch.Number).ThrowIfInvalid();
+        skip = Math.Max(0, skip);
+        take = Math.Clamp(take, 1, 500);
+        int total;
+        IQueryable<LandedCost> page;
+        if (find.IsEmpty)
+        {
+            total = await q.CountAsync();
+            page = ordered.Skip(skip).Take(take);
+        }
+        else
+        {
+            // Sum decimal ở phía ứng dụng để giữ đúng độ chính xác trên SQLite.
+            var hits = new List<Guid>();
+            var candidates = ordered.Select(d => new { d.Id, d.Number, d.Description, Amounts = d.Sources.Select(s => s.Amount).ToList() });
+            await foreach (var d in candidates.AsAsyncEnumerable())
+                if (find.Matches(new SearchRow(d.Number, [d.Description], [d.Amounts.Sum()]))) hits.Add(d.Id);
+            total = hits.Count;
+            var ids = hits.Skip(skip).Take(take).ToList();
+            page = ordered.Where(d => ids.Contains(d.Id));
+        }
+        return (await page.Include(d => d.Sources).Include(d => d.Targets).AsSplitQuery().ToListAsync(), total);
     }
 
     public async Task<IReadOnlyList<LandedCost>> ListAsync(SessionContext ctx)

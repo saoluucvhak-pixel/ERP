@@ -1,7 +1,8 @@
+import { useFresh } from './fresh'
 import { ExportButton } from './common'
 import { choices } from './active'
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
-import { get, post, type Period } from './api'
+import { get, post, session, type Period } from './api'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox } from './common'
 import { loadPart } from './loadpart'
@@ -36,7 +37,7 @@ export function PeriodCostingView() {
   const [runs, setRuns] = useState<Run[]>([])
   const [form, setForm] = useState({ code: '', name: '', itemId: '', wipAccountId: '', plannedUnitCost: '' })
   const [pick, setPick] = useState({ costObjectId: '', periodId: navStore.intent?.periodId ?? '', closingWip: '0', note: '', basis: 'percent' as 'percent' | 'output', capacity: '100', fixed: '' })
-  const [preview, setPreview] = useState<Preview | null>(null)
+  const { value: preview, ready: previewReady, load: fetchPreview, clear: clearPreview } = useFresh<Preview>(JSON.stringify([session.companyId, session.userId, pick.costObjectId, pick.periodId, pick.closingWip, pick.basis, pick.capacity, pick.fixed]))
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
 
@@ -89,22 +90,22 @@ export function PeriodCostingView() {
       <section className="panel">
         <h3>Tính giá thành cuối kỳ</h3>
         <div className="form-row">
-          <label>Đối tượng <select value={pick.costObjectId} onChange={e => { setPreview(null); setPick(p => ({ ...p, costObjectId: e.target.value })) }}><option value="">— chọn —</option>
+          <label>Đối tượng <select value={pick.costObjectId} onChange={e => { setPick(p => ({ ...p, costObjectId: e.target.value })) }}><option value="">— chọn —</option>
             {objects.map(o => <option key={o.id} value={o.id}>{o.code} – {o.name}</option>)}</select></label>
-          <label>Kỳ <select value={pick.periodId} onChange={e => { setPreview(null); setPick(p => ({ ...p, periodId: e.target.value })) }}><option value="">— chọn —</option>
+          <label>Kỳ <select value={pick.periodId} onChange={e => { setPick(p => ({ ...p, periodId: e.target.value })) }}><option value="">— chọn —</option>
             {periods.filter(p => p.status === 'Open').map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}</option>)}</select></label>
-          <label>Dở dang cuối kỳ <MoneyInput value={pick.closingWip} onChange={e => { setPreview(null); setPick(p => ({ ...p, closingWip: e.target.value })) }} /></label>
-          <label>Công suất theo <select value={pick.basis} onChange={e => { setPreview(null); setPick(p => ({ ...p, basis: e.target.value as typeof p.basis, capacity: e.target.value === 'percent' ? '100' : '' })) }}>
+          <label>Dở dang cuối kỳ <MoneyInput value={pick.closingWip} onChange={e => { setPick(p => ({ ...p, closingWip: e.target.value })) }} /></label>
+          <label>Công suất theo <select value={pick.basis} onChange={e => { setPick(p => ({ ...p, basis: e.target.value as typeof p.basis, capacity: e.target.value === 'percent' ? '100' : '' })) }}>
             <option value="percent">Tỷ lệ thực tế (%)</option><option value="output">Sản lượng bình thường</option></select></label>
-          <label title="100% là đủ công suất: phân bổ hết. Dưới 100% thì phần chi phí chung cố định không phân bổ vào thẳng giá vốn.">{pick.basis === 'percent' ? 'Công suất thực tế (%)' : 'Sản lượng ở công suất bình thường'} <QtyInput className="num" value={pick.capacity} onChange={e => { setPreview(null); setPick(p => ({ ...p, capacity: e.target.value })) }} /></label>
-          <label>Chi phí chung cố định trong kỳ <MoneyInput value={pick.fixed} onChange={e => { setPreview(null); setPick(p => ({ ...p, fixed: e.target.value })) }} placeholder="chỉ cần khi dưới công suất" /></label>
+          <label title="100% là đủ công suất: phân bổ hết. Dưới 100% thì phần chi phí chung cố định không phân bổ vào thẳng giá vốn.">{pick.basis === 'percent' ? 'Công suất thực tế (%)' : 'Sản lượng ở công suất bình thường'} <QtyInput className="num" value={pick.capacity} onChange={e => { setPick(p => ({ ...p, capacity: e.target.value })) }} /></label>
+          <label>Chi phí chung cố định trong kỳ <MoneyInput value={pick.fixed} onChange={e => { setPick(p => ({ ...p, fixed: e.target.value })) }} placeholder="chỉ cần khi dưới công suất" /></label>
           <label>Căn cứ đánh giá dở dang <input value={pick.note} onChange={e => setPick(p => ({ ...p, note: e.target.value }))} placeholder="Biên bản kiểm kê dở dang…" /></label>
-          <button disabled={busy || !pick.costObjectId || !pick.periodId} onClick={() => run(async () => setPreview(await post<Preview>('/production/cost-runs/preview', body())))}>Xem trước</button>
-          <button className="primary" disabled={busy || !preview} onClick={() => run(async () => {
-            await post('/production/cost-runs', { ...body(), fingerprint: preview?.fingerprint }).catch(e => { setPreview(null); throw e }); setPreview(null); setInfo('Đã tính giá thành và ghi sổ.'); await load()
+          <button disabled={busy || !pick.costObjectId || !pick.periodId} onClick={() => run(async () => fetchPreview(() => post<Preview>('/production/cost-runs/preview', body())))}>Xem trước</button>
+          <button className="primary" disabled={busy || !previewReady} onClick={() => run(async () => {
+            await post('/production/cost-runs', { ...body(), fingerprint: preview?.fingerprint }).catch(e => { clearPreview(); throw e }); clearPreview(); setInfo('Đã tính giá thành và ghi sổ.'); await load()
           })}>Tính giá thành</button>
         </div>
-        {preview && <>
+        {previewReady && preview && <>
           <ExportButton showCurrency fileName="Gia_thanh_ky" sheet="Giá thành kỳ" title="Bảng tính giá thành"
             subtitle={objName(pick.costObjectId) + ' · ' + periods.find(p => p.id === pick.periodId)?.startDate + ' · Xem trước'} warnings={preview.warnings}
             columns={[{ header: 'Khoản mục' }, { header: 'Giá trị', numeric: true }]}
@@ -122,7 +123,7 @@ export function PeriodCostingView() {
             <tr><td>Giá thành đơn vị</td><td className="num">{formatMoney(preview.unitCost)}</td></tr>
             <tr><td>Chênh lệch so với giá kế hoạch (chia cho từng phiếu nhập ở bảng dưới)</td><td className="num">{formatMoney(preview.difference)}</td></tr>
           </tbody></table>
-          {preview.suggestedFixedOverhead !== '0' && !preview.overhead && <div className="msg">Chi phí chung cố định đã chuyển trong kỳ: {formatMoney(preview.suggestedFixedOverhead)}. Nếu chạy dưới công suất, <button className="link" onClick={() => { setPick(p => ({ ...p, fixed: formatMoney(preview.suggestedFixedOverhead) })); setPreview(null) }}>dùng số này</button>, nhập công suất rồi xem trước lại.</div>}
+          {preview.suggestedFixedOverhead !== '0' && !preview.overhead && <div className="msg">Chi phí chung cố định đã chuyển trong kỳ: {formatMoney(preview.suggestedFixedOverhead)}. Nếu chạy dưới công suất, <button className="link" onClick={() => { setPick(p => ({ ...p, fixed: formatMoney(preview.suggestedFixedOverhead) })); clearPreview() }}>dùng số này</button>, nhập công suất rồi xem trước lại.</div>}
           {preview.warnings.map(w => <div key={w} className={/^Chưa chạy khấu hao/.test(w) ? 'msg error' : 'msg'}>{w}</div>)}
           <h4>Nguồn chi phí của tài khoản dở dang</h4>
           <div className="scroll"><table className="grid"><thead><tr><th>Loại</th><th>Chứng từ</th><th>Ngày</th><th>Diễn giải</th><th className="num">Số tiền</th></tr></thead>
@@ -139,8 +140,8 @@ export function PeriodCostingView() {
       <section className="panel">
         <h3>Các lần tính giá thành</h3>
         <ExportButton showCurrency fileName="Lich_su_gia_thanh" sheet="Lịch sử giá thành" title="Các lần tính giá thành" subtitle="Số liệu từng lần tính, bao gồm lần đã hủy"
-          columns={[{ header: 'Đối tượng' }, { header: 'Ngày đầu kỳ' }, { header: 'Trạng thái' }, { header: 'Sản lượng', numeric: true }, { header: 'Tổng giá thành', numeric: true }, { header: 'Đơn giá', numeric: true }, { header: 'Dở dang cuối', numeric: true }, { header: 'Chênh lệch', numeric: true }]}
-          rows={runs.map(r => [objName(r.costObjectId), r.periodStart, r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy', r.outputQuantity, r.actualCost, r.unitCost, r.closingWip, r.difference])} />
+          columns={[{ header: 'Đối tượng' }, { header: 'Ngày đầu kỳ' }, { header: 'Trạng thái' }, { header: 'Sản lượng', numeric: true }, { header: 'Tổng giá thành', numeric: true }, { header: 'Đơn giá', numeric: true }, { header: 'Dở dang cuối', numeric: true }, { header: 'Chênh lệch', numeric: true }, { header: 'Định phí không hấp thụ', numeric: true }, { header: 'Công suất (%)', numeric: true }]}
+          rows={runs.map(r => [objName(r.costObjectId), r.periodStart, r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy', r.outputQuantity, r.actualCost, r.unitCost, r.closingWip, r.difference, r.unabsorbedOverhead, r.capacityPercent])} />
         <div className="scroll"><table className="grid"><thead><tr><th>Đối tượng</th><th>Kỳ</th><th className="num">Sản lượng</th><th className="num">Giá thành</th><th className="num">Đơn vị</th><th className="num">Dở dang cuối</th><th className="num">Dưới công suất</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{runs.map(r => <tr key={r.id}><td>{objName(r.costObjectId)}</td><td>{formatMonth(r.periodStart)}</td><td className="num">{formatMoney(r.outputQuantity)}</td>
             <td className="num">{formatMoney(r.actualCost)}</td><td className="num">{formatMoney(r.unitCost)}</td><td className="num">{formatMoney(r.closingWip)}</td><td className="num">{r.unabsorbedOverhead !== '0' && `${formatMoney(r.unabsorbedOverhead)} (${formatMoney(r.capacityPercent ?? '')}%)`}</td>

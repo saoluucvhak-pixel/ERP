@@ -57,3 +57,18 @@ test('ERP31: không ghép hai phiên bản có cùng mã và số dòng', async 
     total: 2, items: [{ id: String(skip), value: ++call === 1 ? 100 : 200 }],
   }), x => x.id, { size: 1 }), /thay đổi/)
 })
+
+test('ERP32: mốc dữ liệu thay đổi chặn cả A/B/A/B dù hai lần đọc từng trang giống nhau', async () => {
+  let calls = 0
+  await assert.rejects(loadEveryPage(async skip => ({
+    total: 2, items: [{ id: String(skip), amount: ++calls % 2 ? 100 : 200 }],
+  }), x => x.id, { size: 1, version: async () => String(calls) }), /thay đổi/)
+  assert.equal(calls, 4)
+})
+
+test('ERP32: giữ đủ 5.001 dòng khi mốc không đổi và từ chối khi không nhận được mốc', async () => {
+  const rows = many(5001)
+  const result = await loadEveryPage(pager(source(rows)), id, { size: 500, expected: rows.length, version: async () => 'v1' })
+  assert.equal(result.length, 5001)
+  await assert.rejects(loadEveryPage(pager(source(rows)), id, { version: async () => '' }), /thay đổi/)
+})
