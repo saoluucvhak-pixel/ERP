@@ -116,6 +116,7 @@ function Editor({ doc, onDone }: { doc: Doc | null; onDone: (text?: string) => v
   const sources = options?.sources ?? [], receipts = options?.receipts ?? []
   // Khóa và số tiền đã chọn giữ riêng khỏi danh sách đang hiện: đổi khoảng ngày để tìm thêm không làm mất lựa chọn.
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries((doc?.sources ?? []).map(s => [s.journalLineId, formatMoney(s.amount)])))
+  const [dates, setDates] = useState<Record<string, string>>({})
   const [names, setNames] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<string[]>(() => (doc?.targets ?? []).map(receiptKey))
   const [dirty] = useDraftGuard([head, amounts, picked])
@@ -125,7 +126,7 @@ function Editor({ doc, onDone }: { doc: Doc | null; onDone: (text?: string) => v
       const version = append && options ? options.version : await readVersion()
       const oldS = append ? sources : [], oldR = append ? receipts : []
       const [s, r] = await Promise.all([
-        range.accountId ? get<Source[]>(`/landed-costs/sources?accountId=${range.accountId}&${q}&skip=${oldS.length}`) : Promise.resolve([]),
+        range.accountId ? get<Source[]>(`/landed-costs/sources?accountId=${range.accountId}&${q}&asOf=${head.postingDate}&skip=${oldS.length}`) : Promise.resolve([]),
         get<Receipt[]>(`/landed-costs/receipts?${q}&asOf=${head.postingDate}&skip=${oldR.length}`),
       ])
       if (!version || version !== await readVersion()) throw new Error('Nguồn chi phí hoặc phiếu nhập có thể đã đổi. Hãy tìm lại.')
@@ -133,23 +134,28 @@ function Editor({ doc, onDone }: { doc: Doc | null; onDone: (text?: string) => v
     })
     if (!page) return
     const { sources: s, receipts: r } = page
+    setDates(d => ({ ...d, ...Object.fromEntries(s.map(x => [x.journalLineId, x.postingDate])),
+      ...Object.fromEntries(r.map(x => [receiptKey(x), x.postingDate])) }))
     setNames(n => ({ ...n, ...Object.fromEntries(s.map(x => [x.journalLineId, `${x.voucherNumber} · ${x.accountCode}`])), ...Object.fromEntries(r.map(x => [receiptKey(x), `${x.number} · ${x.itemCode}`])) }))
   })
   const chosen = Object.keys(amounts)
+  const late = [...chosen, ...picked].filter(k => dates[k] > head.postingDate)
   const values = chosen.map(k => parseMoney(amounts[k]))
   const total = values.some(v => v == null) ? null : addMoney(values as string[])
   const drop = (key: string) => setAmounts(a => Object.fromEntries(Object.entries(a).filter(([k]) => k !== key)))
   const toggle = (key: string) => setPicked(p => p.includes(key) ? p.filter(k => k !== key) : [...p, key])
   const save = () => run(async () => {
+    if (late.length) throw new Error('Ngày hạch toán phải từ ngày chứng từ đã chọn trở đi.')
     if (total == null) throw new Error('Có số tiền phân bổ không hợp lệ hoặc có hai cách hiểu. Sửa ô đó rồi lưu.')
     const body = { ...head, sources: chosen.map((k, i) => ({ journalLineId: k, amount: values[i] })), targets: picked.map(k => ({ stockDocumentId: k.split('#')[0], stockLineNo: Number(k.split('#')[1]) })) }
     const saved = doc ? await put<Doc>(`/landed-costs/${doc.id}?rowVersion=${doc.rowVersion}`, body) : await post<Doc>('/landed-costs', body)
     onDone(`Đã lưu bảng phân bổ ${saved.number} (Nháp). Bấm "Xem bảng chia" để kiểm tra rồi ghi sổ.`)
   })
   return <Modal title={doc ? `Sửa bảng phân bổ ${doc.number}` : 'Lập bảng phân bổ chi phí mua'} busy={busy} dirty={dirty} onClose={() => onDone()}
-    footer={<><span className="muted">Đã chọn {chosen.length} khoản chi phí, tổng {total == null ? 'chưa đọc được' : formatMoney(total)}; {picked.length} dòng phiếu nhập.</span><ModalClose disabled={busy} /><button className="primary" disabled={busy || !chosen.length || !picked.length} onClick={save}>Lưu nháp</button></>}>
+    footer={<><span className="muted">Đã chọn {chosen.length} khoản chi phí, tổng {total == null ? 'chưa đọc được' : formatMoney(total)}; {picked.length} dòng phiếu nhập.</span><ModalClose disabled={busy} /><button className="primary" disabled={busy || !head.postingDate || late.length > 0 || !chosen.length || !picked.length} onClick={save}>Lưu nháp</button></>}>
     <ErrorBox error={error} />
     <div className="form-row">
+      {late.length > 0 && <p role="alert">Sau ngày hạch toán: {late.map(k => names[k] + ' (' + formatDate(dates[k]) + ')').join(', ')}. Hãy đổi ngày hoặc bỏ chọn.</p>}
       <label>Ngày hạch toán<input type="date" value={head.postingDate} onChange={e => { setHead(h => ({ ...h, postingDate: e.target.value })) }} /></label>
       <label>Cách chia<select value={head.basis} onChange={e => setHead(h => ({ ...h, basis: e.target.value as Doc['basis'] }))}><option value="Value">Theo giá trị hàng</option><option value="Quantity">Theo số lượng (cùng đơn vị tính)</option></select></label>
       <label style={{ flex: 1, minWidth: 220 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>

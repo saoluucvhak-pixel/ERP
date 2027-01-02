@@ -51,6 +51,7 @@ public partial class TradeTests
         var b = await Move137Async(fx, StockDocumentType.Receipt, k, 10, 2_000, D(3, 2));
         var (cost, _) = await FreightAsync(fx, 300, D(3, 3));
 
+        Assert.Empty(await Landed(fx).SourceOptionsAsync(fx.H.Auditor, fx.A("FREIGHT"), D(3, 1), D(3, 31), asOf: D(3, 2)));
         Assert.Equal(300m, Assert.Single(await Landed(fx).SourceOptionsAsync(fx.H.Auditor, fx.A("FREIGHT"), D(3, 1), D(3, 31))).Remaining);
         Assert.Equal(2, (await Landed(fx).ReceiptOptionsAsync(fx.H.Auditor, D(3, 1), D(3, 31))).Count);
         var done = await LandAsync(fx, new(D(3, 4), basis, "Cước tháng 3", [new(cost, 300)], [new(a.Id, 1), new(b.Id, 1)]));

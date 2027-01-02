@@ -75,7 +75,7 @@ export function ExportButton({ fileName, sheet, columns, rows, dataRows, disable
     /** Sổ theo mẫu pháp định: ký hiệu mẫu và văn bản ban hành ở góc phải, người ký theo mẫu. */ form?: string[] | null
     /** Bảng có lương, thu nhập từng người. */ sensitive?: boolean
     /** Tên pháp nhân của bản đã chốt; bỏ trống thì lấy tên hiện nay từ máy chủ. */ company?: string }) {
-  const [printing, setPrinting] = useState<TableData | null>(null)
+  const [printing, setPrinting] = useState<React.ReactNode>(null)
   const [info, setInfo] = useState('')
   const canExport = usePermission('data.export')   // quyền xuất dữ liệu; In vẫn dùng được (bản in chính thức)
   const { busy, error, run } = useAction()
@@ -94,13 +94,14 @@ export function ExportButton({ fileName, sheet, columns, rows, dataRows, disable
   const print = () => run(async () => {
     setInfo('')
     const d = load ? await load() : { rows, totals }
-    setPrinting(fetchRows && !load ? { ...d, unsigned: true, warnings: ['Bản xem trước theo dữ liệu trên màn hình. Hãy kiểm tra lại trước khi phát hành.'] } : d)
+    const printing: TableData = (fetchRows && !load ? { ...d, unsigned: true, warnings: ['Bản xem trước theo dữ liệu trên màn hình. Hãy kiểm tra lại trước khi phát hành.'] } : d)
+    setPrinting(<TablePrint showCurrency={showCurrency} form={form} company={company} title={name} subtitle={period} warnings={[...(warnings ?? []), ...(printing.warnings ?? [])]} columns={columns} data={printing} sections={printing.sections ?? sections} after={after} onDone={() => setPrinting(null)} />)
   }, { exclusive: true })
   return <>
     {canExport && <button disabled={disabled || busy || n === 0} onClick={exportXlsx}>Xuất Excel{what}</button>}
     <button disabled={disabled || busy || n === 0} onClick={print} title="In bản có tên công ty, tiêu đề, chỗ ký">In{what}</button>
     {!chosen && count !== undefined && count > 0 && <span className="muted">{count} dòng</span>}
-    {printing && <TablePrint showCurrency={showCurrency} form={form} company={company} title={name} subtitle={period} warnings={[...(warnings ?? []), ...(printing.warnings ?? [])]} columns={columns} data={printing} sections={printing.sections ?? sections} after={after} onDone={() => setPrinting(null)} />}
+    {printing}
     {info && !error && <span className="muted" role="status">{info}</span>}
     <ErrorBox error={error} />
   </>

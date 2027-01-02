@@ -121,7 +121,7 @@ export function AdvancesView() {
   const fetchOne = useCallback(async (id: string) => (await get<View>(`/advances/${id}${asOf ? `?asOf=${asOf}` : ''}`)).row, [asOf])
   const [want] = useState(() => navStore.intent?.list?.status)   // từ bảng kiểm đóng kỳ, hàng việc: mở đúng nhóm đã đếm
   const toCells = (r: Row) => [r.number, `${r.employeeCode} – ${r.employeeName}`, r.department ?? '', r.purpose, r.amount, r.requestDate, r.dueDate, stateText(r), r.paid, r.outstanding, String(r.overdueDays)]
-  const list = useServerList<Row>({ id: 'advances', allDates: true, init: want ? { chip: want } : undefined, fetchPage, fetchOne, openId })
+  const list = useServerList<Row>({ guardTotals: true, id: 'advances', allDates: true, init: want ? { chip: want } : undefined, fetchPage, fetchOne, openId })
   const { reload, rows } = list
   const loadAging = useCallback(() => run(() => fetchAging(() => get<Aging[]>(`/advances/aging?asOf=${agingDay}`))), [run, fetchAging, agingDay])
   useEffect(() => { if (tab === 'aging') loadAging() }, [tab, loadAging])

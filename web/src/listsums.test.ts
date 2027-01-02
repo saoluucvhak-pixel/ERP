@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendPage, sumsRows, sumsText, type ListSum } from './listpages.ts'
+import { checkedPage, appendPage, sumsRows, sumsText, type ListSum } from './listpages.ts'
 
 // Đợt 6 (28/12/2026): chân danh sách, Excel, bản in dùng tổng máy chủ cộng trên toàn bộ kết quả lọc; nguyên tệ mỗi loại tiền một dòng.
 const sums: ListSum[] = [
@@ -28,4 +28,18 @@ test('Tải thêm: trang sau không mang tổng thì giữ tổng của lần đ
   const both = appendPage(first, { items: [{ id: 'b' }], total: 2, next: null })
   assert.deepEqual(both.sums, first.sums)
   assert.deepEqual(appendPage(first, { items: [], total: 2, next: null, sums: [{ key: 'debit', currency: null, amount: '900' }] }).sums, [{ key: 'debit', currency: null, amount: '900' }])
+})
+
+test('tải thêm không ghép tổng 300 với dòng vừa đổi từ 200 sang 250', async () => {
+  let version = 'v1'
+  const read = async () => version
+  const first = await checkedPage(read, async () => ({ items: [{ id: 'A', amount: 100 }], total: 2, next: 'A',
+    sums: [{ key: 'amount', currency: 'VND', amount: '300' }] }))
+  const second = async () => ({ items: [{ id: 'B', amount: 200 }], total: 2, next: null })
+  assert.deepEqual(appendPage(first, await checkedPage(read, second, first.version)).sums, first.sums)
+  version = 'v2'
+  const changed = async () => ({ ...await second(), items: [{ id: 'B', amount: 250 }] })
+  await assert.rejects(checkedPage(read, changed, first.version), /tải lại/)
+  assert.throws(() => appendPage(first, { ...secondPage(), version }), /tải lại/)
+  function secondPage() { return { items: [{ id: 'B', amount: 250 }], total: 2, next: null } }
 })

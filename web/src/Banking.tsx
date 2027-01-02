@@ -63,7 +63,7 @@ function PaymentOrders() {
     get<ListPage<PaymentOrder>>(`/payment-orders/page?${new URLSearchParams({ ...rest, ...(search ? { text: search } : {}), ...(chip || status ? { status: chip || status } : {}), ...afterParams(after, skip), take: String(take) })}`), [])
   const fetchOne = useCallback(async (id: string) => (await get<ListPage<PaymentOrder>>(`/payment-orders/page?ids=${id}`)).items[0] ?? null, [])
   // Lệnh chờ duyệt, chờ gửi thường kéo sang tháng sau: mở ra với mọi ngày, người dùng tự thu hẹp.
-  const orders = useServerList<PaymentOrder>({ id: 'payment-orders', allDates: true, extra: { ...(only?.ids ? { ids: only.ids.join(',') } : {}), ...(only?.status ? { status: only.status } : {}) }, fetchPage, fetchOne, openId, size: 200 })
+  const orders = useServerList<PaymentOrder>({ guardTotals: true, id: 'payment-orders', allDates: true, extra: { ...(only?.ids ? { ids: only.ids.join(',') } : {}), ...(only?.status ? { status: only.status } : {}) }, fetchPage, fetchOne, openId, size: 200 })
   const { reload, rows: shown } = orders
   const [counts, countAll] = useCounts('Created,Approved,SentToBank,ExecutedByBank,Posted', useCallback(async (status: string) => (await fetchPage({ status }, 0, 1)).total, [fetchPage]))
   const load = useCallback(async () => { await Promise.all([reload(), countAll()]) }, [reload, countAll])
